@@ -1,0 +1,28 @@
+name: Deploy backend
+on:
+  push:
+    branches: [main]
+    paths: ['functions/**', 'firestore.rules', 'firestore.indexes.json', 'firebase.json']
+  workflow_dispatch:
+concurrency: deploy-backend
+jobs:
+  deploy:
+    # Stay quiet until the repo variables from docs/SETUP.md are configured.
+    if: ${{ vars.FIREBASE_PROJECT_ID != '' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm, cache-dependency-path: functions/package-lock.json }
+      - run: npm --prefix functions ci
+      - run: npm --prefix functions run check
+      # Inject the owner email into the rules (kept out of the repo).
+      - run: sed -i "s/OWNER_EMAIL/${{ vars.OWNER_EMAIL }}/" firestore.rules
+      - name: Write functions env
+        run: echo "NWS_CONTACT=${{ vars.NWS_CONTACT }}" > functions/.env
+      - name: Authenticate
+        run: echo '${{ secrets.FIREBASE_SERVICE_ACCOUNT }}' > "$RUNNER_TEMP/sa.json"
+      - name: Deploy
+        env:
+          GOOGLE_APPLICATION_CREDENTIALS: ${{ runner.temp }}/sa.json
+        run: npx --yes firebase-tools@15 deploy --only functions,firestore --project "${{ vars.FIREBASE_PROJECT_ID }}" --non-interactive

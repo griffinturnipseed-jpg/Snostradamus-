@@ -1,0 +1,21 @@
+{
+  "indexes": [],
+  "fieldOverrides": [
+    { "collectionGroup": "forecastRuns", "fieldPath": "hourly.temp", "indexes": [] },
+    { "collectionGroup": "forecastRuns", "fieldPath": "hourly.feels", "indexes": [] },
+    { "collectionGroup": "forecastRuns", "fieldPath": "hourly.precip", "indexes": [] },
+    { "collectionGroup": "forecastRuns", "fieldPath": "hourly.snowfall", "indexes": [] },
+    { "collectionGroup": "forecastRuns", "fieldPath": "hourly.wind", "indexes": [] },
+    { "collectionGroup": "forecastRuns", "fieldPath": "hourly.gust", "indexes": [] },
+    { "collectionGroup": "forecastRuns", "fieldPath": "hourly.cloud", "indexes": [] },
+    { "collectionGroup": "forecastRuns", "fieldPath": "hourly.fzl", "indexes": [] },
+    { "collectionGroup": "obs", "fieldPath": "swe.t", "indexes": [] },
+    { "collectionGroup": "obs", "fieldPath": "swe.v", "indexes": [] },
+    { "collectionGroup": "obs", "fieldPath": "depth.t", "indexes": [] },
+    { "collectionGroup": "obs", "fieldPath": "depth.v", "indexes": [] },
+    { "collectionGroup": "obs", "fieldPath": "prec.t", "indexes": [] },
+    { "collectionGroup": "obs", "fieldPath": "prec.v", "indexes": [] },
+    { "collectionGroup": "obs", "fieldPath": "temp.t", "indexes": [] },
+    { "collectionGroup": "obs", "fieldPath": "temp.v", "indexes": [] }
+  ]
+}

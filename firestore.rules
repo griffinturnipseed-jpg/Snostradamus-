@@ -1,0 +1,52 @@
+rules_version = '2';
+
+// Ski conditions — access model
+//   • views/*, scorecard/*, meta/*, config/calibration, config/ratioSuggestion: public read (site data, nothing personal)
+//   • journal/*: owner only (read + validated write). Owner = the Google account below.
+//   • journalContext/*, actuals, ledger, verification, forecastRuns, obs*, viewsArchive: server-only (Admin SDK bypasses rules)
+// Set OWNER_EMAIL before deploying (the deploy workflow substitutes it from a repo variable).
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isOwner() {
+      return request.auth != null
+        && request.auth.token.email_verified == true
+        && request.auth.token.email == 'OWNER_EMAIL';
+    }
+
+    match /views/{id} { allow read: if true; allow write: if false; }
+    match /scorecard/{id} { allow read: if true; allow write: if false; }
+    match /meta/{id} { allow read: if true; allow write: if false; }
+    match /config/{id} {
+      allow read: if id in ['calibration', 'ratioSuggestion'] || isOwner();
+      allow write: if false;
+    }
+
+    // Journal: owner-only. Shape mirrors functions/src/journal.ts (zod). Tags mirror JOURNAL_TAGS (a test keeps them in sync).
+    match /journal/{id} {
+      allow read: if isOwner();
+      allow delete: if isOwner();
+      allow create, update: if isOwner()
+        && request.resource.data.keys().hasOnly(['date', 'resort', 'skied', 'powder', 'groomer', 'tags', 'notes', 'updatedAt'])
+        && request.resource.data.date is string
+        && request.resource.data.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && request.resource.data.resort in ['vail', 'beaver-creek', 'other']
+        && request.resource.data.skied is bool
+        && (request.resource.data.powder == null
+            || (request.resource.data.powder is number && request.resource.data.powder >= 0 && request.resource.data.powder <= 5 && request.resource.data.powder * 2 == int(request.resource.data.powder * 2)))
+        && (request.resource.data.groomer == null
+            || (request.resource.data.groomer is number && request.resource.data.groomer >= 0 && request.resource.data.groomer <= 5 && request.resource.data.groomer * 2 == int(request.resource.data.groomer * 2)))
+        && request.resource.data.tags is list
+        && request.resource.data.tags.size() <= 16
+        && request.resource.data.tags.hasOnly([
+             'blower_pow', 'heavy_pow', 'wind_effect', 'wind_buff', 'persistent_crust', 'breakable_crust',
+             'ice', 'corduroy', 'chalky', 'slush', 'tracked_out', 'flat_light', 'bluebird', 'storming',
+             'thin_cover', 'lift_holds'])
+        && request.resource.data.notes is string
+        && request.resource.data.notes.size() <= 1000;
+    }
+
+    // Everything else: closed to clients.
+    match /{document=**} { allow read, write: if false; }
+  }
+}
