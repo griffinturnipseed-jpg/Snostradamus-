@@ -2,13 +2,11 @@ name: Deploy backend
 on:
   push:
     branches: [main]
-    paths: ['functions/**', 'firestore.rules', 'firestore.indexes.json', 'firebase.json']
+    paths: ['functions/**', 'firestore.rules', 'firestore.indexes.json', 'firebase.json', '.github/workflows/deploy.yml']
   workflow_dispatch:
 concurrency: deploy-backend
 jobs:
   deploy:
-    # Stay quiet until the repo variables from docs/SETUP.md are configured.
-    if: ${{ vars.FIREBASE_PROJECT_ID != '' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -25,4 +23,4 @@ jobs:
       - name: Deploy
         env:
           GOOGLE_APPLICATION_CREDENTIALS: ${{ runner.temp }}/sa.json
-        run: npx --yes firebase-tools@15 deploy --only functions,firestore --project "${{ vars.FIREBASE_PROJECT_ID }}" --non-interactive
+        run: npx --yes firebase-tools@15 deploy --only functions,firestore --project "${{ vars.FIREBASE_PROJECT_ID || 'snostradamus' }}" --non-interactive

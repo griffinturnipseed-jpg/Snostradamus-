@@ -1,7 +1,6 @@
 node_modules/
 functions/lib/
 functions/.env
-.firebaserc
 *.log
 .vercel/
 .DS_Store
