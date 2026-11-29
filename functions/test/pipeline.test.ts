@@ -133,6 +133,7 @@ describe('morning pull', () => {
     const env = setup([NIGHT_STORM]);
     await runPull('morning', env.deps());
     expect(env.store.ids('forecastRuns').length).toBe(7 * 6); // 7 locations × 6 models
+    expect(env.store.ids('forecastLatest').length).toBe(7 * 6); // latest-run pointers for the stale fallback
     expect(env.store.ids('obs').sort()).toEqual(['beaver-ck-village', 'mccoy-park', 'vail-mtn']);
     expect(env.store.ids('obsArchive').some((i) => i.startsWith('vail-mtn__2026-11-26'))).toBe(true);
   });

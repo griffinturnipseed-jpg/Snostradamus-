@@ -37,10 +37,9 @@ export class MemoryStore implements Store {
     c.set(id, opts?.merge ? { ...(c.get(id) ?? {}), ...next } : next);
   }
 
-  async list<T>(collection: string, opts: { prefix?: string; limit?: number; descending?: boolean } = {}) {
+  async list<T>(collection: string, opts: { prefix?: string; limit?: number } = {}) {
     let ids = [...this.col(collection).keys()].sort();
     if (opts.prefix) ids = ids.filter((i) => i.startsWith(opts.prefix!));
-    if (opts.descending) ids.reverse();
     if (opts.limit) ids = ids.slice(0, opts.limit);
     return ids.map((id) => ({ id, data: structuredClone(this.col(collection).get(id)!) as T }));
   }

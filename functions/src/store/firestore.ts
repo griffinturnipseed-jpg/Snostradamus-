@@ -18,15 +18,13 @@ export class FirestoreStore implements Store {
     await this.db.collection(collection).doc(id).set(clean(data), { merge: opts?.merge ?? false });
   }
 
-  async list<T>(collection: string, opts: { prefix?: string; limit?: number; descending?: boolean } = {}) {
+  async list<T>(collection: string, opts: { prefix?: string; limit?: number } = {}) {
     let q = this.db
       .collection(collection)
-      .orderBy(FieldPath.documentId(), opts.descending ? 'desc' : 'asc');
+      .orderBy(FieldPath.documentId(), 'asc');
     if (opts.prefix) {
-      // Prefix range on document id.
-      const lo = opts.descending ? opts.prefix + '' : opts.prefix;
-      const hi = opts.descending ? opts.prefix : opts.prefix + '';
-      q = q.startAt(lo).endAt(hi);
+      // Prefix range on document id (ascending only — no composite index needed).
+      q = q.startAt(opts.prefix).endAt(opts.prefix + '\uf8ff');
     }
     if (opts.limit) q = q.limit(opts.limit);
     const snap = await q.get();

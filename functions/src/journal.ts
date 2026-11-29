@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { JOURNAL_TAGS, SNOW } from './config';
 import { medianRatio } from './domain/actuals';
+import { addDays, denverDate } from './time';
 import { DayActuals } from './domain/verify';
 import { Store } from './store/store';
 import { MorningView } from './domain/views';
@@ -116,9 +117,12 @@ export async function recalibrate(store: Store, now: number): Promise<Calibratio
 
 /** Suggest (not auto-apply) a local snow-to-liquid ratio from observed storms. */
 export async function updateRatioSuggestion(store: Store, now: number): Promise<{ suggested: number | null; n: number }> {
-  const docs = await store.list<DayActuals>('actuals', { limit: 400, descending: true });
+  // Recent days only: ids are dates, so list the current and two previous months by prefix (ascending).
+  const today = denverDate(now);
+  const months = [today.slice(0, 7), addDays(today.slice(0, 7) + '-01', -1).slice(0, 7), addDays(addDays(today.slice(0, 7) + '-01', -1).slice(0, 7) + '-01', -1).slice(0, 7)];
+  const docs = (await Promise.all(months.map((m) => store.list<DayActuals>('actuals', { prefix: m, limit: 40 })))).flat().sort((a, b) => a.id.localeCompare(b.id));
   const ratios: number[] = [];
-  for (const { data } of docs.slice(0, 60)) {
+  for (const { data } of docs.slice(-60)) {
     if (!data.final) continue;
     for (const a of Object.values(data.byResort)) if (a.usable && a.observedRatio !== null) ratios.push(a.observedRatio);
   }

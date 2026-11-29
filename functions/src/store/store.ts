@@ -5,8 +5,12 @@
 export interface Store {
   get<T>(collection: string, id: string): Promise<T | null>;
   set(collection: string, id: string, data: object, opts?: { merge?: boolean }): Promise<void>;
-  /** List docs in a collection ordered by id ascending (optionally by prefix), up to `limit`. */
-  list<T>(collection: string, opts?: { prefix?: string; limit?: number; descending?: boolean }): Promise<{ id: string; data: T }[]>;
+  /**
+   * List docs ordered by id ascending (optionally by id prefix), up to `limit`.
+   * Deliberately no descending/other orderings: Firestore needs a composite index for those, and the
+   * in-memory test store can't catch a missing one. Keep latest-pointer docs or prefix queries instead.
+   */
+  list<T>(collection: string, opts?: { prefix?: string; limit?: number }): Promise<{ id: string; data: T }[]>;
 }
 
 /** Strip `undefined` (Firestore rejects it) and non-finite numbers; deep. */

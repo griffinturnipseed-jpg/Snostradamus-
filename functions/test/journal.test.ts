@@ -97,9 +97,10 @@ describe('ratio suggestion', () => {
     const store = new MemoryStore();
     const mk = (ratio: number) => ({ final: true, byResort: { vail: { usable: true, observedRatio: ratio } } });
     for (let i = 0; i < 3; i++) await store.set('actuals', `2026-12-0${i + 1}`, mk(11));
-    expect((await updateRatioSuggestion(store, 1)).suggested).toBeNull(); // only 3 storms
+    const NOW = Date.UTC(2026, 11, 10, 18);
+    expect((await updateRatioSuggestion(store, NOW)).suggested).toBeNull(); // only 3 storms
     for (let i = 3; i < 7; i++) await store.set('actuals', `2026-12-0${i + 1}`, mk(30));
-    const r = await updateRatioSuggestion(store, 1);
+    const r = await updateRatioSuggestion(store, NOW);
     expect(r.n).toBe(7);
     expect(r.suggested).toBe(20); // clamped to the upper bound
     expect(await store.get('config', 'app')).toBeNull(); // never auto-applied

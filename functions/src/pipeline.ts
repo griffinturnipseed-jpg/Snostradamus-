@@ -84,6 +84,8 @@ export async function runPull(kind: PullKind, deps: PullDeps): Promise<PullResul
   const persist = async (model: string, locId: string, h: Hourly) => {
     const run: ForecastRun = { runId: pullId, pulledAt: now, kind, model, locationId: locId, hourly: roundHourly(h) };
     await store.set('forecastRuns', `${model}__${locId}__${pullId}`, run);
+    // Latest-run pointer: the stale-model fallback reads this (no sorted query / index needed).
+    await store.set('forecastLatest', `${model}__${locId}`, run);
   };
 
   for (let i = 0; i < models.length; i++) {
@@ -99,8 +101,7 @@ export async function runPull(kind: PullKind, deps: PullDeps): Promise<PullResul
       degraded.push(`openmeteo:${m.id}`);
       log('model failed', { model: m.id, error: String(res.reason) });
       for (const l of omLocs) {
-        const prev = await store.list<ForecastRun>('forecastRuns', { prefix: `${m.id}__${l.id}__`, descending: true, limit: 1 });
-        const run = prev[0]?.data;
+        const run = await store.get<ForecastRun>('forecastLatest', `${m.id}__${l.id}`);
         if (run && now - run.pulledAt <= MAX_STALE_HOURS * HOUR_MS) put(l.id, m.id, run.hourly);
       }
     }
