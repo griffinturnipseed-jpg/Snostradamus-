@@ -1,5 +1,5 @@
 import { FiveDay } from '../components/FiveDay';
-import { Chip, Empty, GROOMER, Header, Illustration, Loading, Meter, POWDER, Stars } from '../components/parts';
+import { Empty, GROOMER, Header, Illustration, Loading, Meter, POWDER, Stars } from '../components/parts';
 import {
   type Primary,
   capFirst,
@@ -205,40 +205,7 @@ function Content({ p, nowMs, state }: { p: Primary; nowMs: number; state: ViewsS
         </div>
       )}
 
-      <section className="sec" aria-label="The mountains">
-        <h2 className="h2" style={{ marginTop: 0 }}>
-          The mountains
-        </h2>
-        <div style={{ marginTop: 8 }}>
-          {calls.map((c) => (
-            <div key={c.resort} className="row">
-              <div className="between">
-                <div className="fed" style={{ fontSize: 24 }}>
-                  {c.name}
-                </div>
-                {c.day && <Chip verdict={c.day.verdict} />}
-              </div>
-              <div className="sub">
-                {!c.day ? 'Forecast unavailable' : c.measured ? `${fmtInches(c.measured.inches)} measured${c.measured.partial ? ' so far' : ''}` : `Forecast ${fmtRange(c.day.snow24)} by 7 AM`}
-              </div>
-              {c.day && (
-                <div className="ratingline num">
-                  <div>
-                    <b>Powder</b>
-                    <Stars value={c.day.powder.stars} color={POWDER} />
-                  </div>
-                  <div>
-                    <b>Groomer</b>
-                    <Stars value={c.day.groomer.stars} color={GROOMER} />
-                  </div>
-                </div>
-              )}
-            </div>
-          ))}
-        </div>
-      </section>
-
-      {state.views.outlook && <FiveDay outlook={state.views.outlook} initial={lead?.resort} />}
+      <FiveDay calls={calls} outlook={state.views.outlook} target={p.target} when={p.when} />
 
       {lead && day && (
         <section className="sec" aria-label="On the hill">
