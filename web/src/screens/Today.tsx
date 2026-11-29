@@ -1,3 +1,4 @@
+import { FiveDay } from '../components/FiveDay';
 import { Chip, Empty, GROOMER, Header, Illustration, Loading, Meter, POWDER, Stars } from '../components/parts';
 import {
   type Primary,
@@ -236,6 +237,8 @@ function Content({ p, nowMs, state }: { p: Primary; nowMs: number; state: ViewsS
           ))}
         </div>
       </section>
+
+      {state.views.outlook && <FiveDay outlook={state.views.outlook} initial={lead?.resort} />}
 
       {lead && day && (
         <section className="sec" aria-label="On the hill">
