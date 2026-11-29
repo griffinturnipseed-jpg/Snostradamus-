@@ -42,6 +42,14 @@ describe('morning pull', () => {
     expect(vail.tomorrow!.powder.stars).toBeLessThan(vail.today!.powder.stars - 1.5);
     expect(mv.alerts.map((a) => a.event)).toContain('Winter Weather Advisory');
     expect(mv.afd?.text).toMatch(/AREA FORECAST/);
+    // Eagle Valley life block rides along with the morning report and the outlook (no stars, no verdict).
+    expect(mv.valley).not.toBeNull();
+    expect(mv.valley!.date).toBe('2026-11-26');
+    expect(mv.valley!.morning.label).toMatch(/Easy|Slow|Rough|Avoid/);
+    expect(mv.valley).not.toHaveProperty('powder');
+    const ovAll = (await env.store.get<OutlookView>('views', 'outlook'))!;
+    expect(ovAll.valley).toHaveLength(ovAll.dates.length);
+    expect(ovAll.valley[0]).not.toBeNull();
     // Archive for the journal / evening comparison.
     expect(await env.store.get('viewsArchive', 'morning_2026-11-26')).not.toBeNull();
   });

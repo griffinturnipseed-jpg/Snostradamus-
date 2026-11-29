@@ -1,0 +1,328 @@
+import { Chip, Empty, GROOMER, Header, Illustration, Loading, Meter, POWDER, Stars } from '../components/parts';
+import {
+  type Primary,
+  capFirst,
+  factorTone,
+  fmtClockHour,
+  fmtDateLong,
+  fmtInches,
+  fmtRange,
+  fmtStars,
+  heroLine,
+  leader,
+  nextShot,
+  pickPrimary,
+  primaryAfd,
+  primaryAlerts,
+  primaryValley,
+  resortCalls,
+  timelineAt,
+  updatedLabel,
+  verdictName,
+} from '../lib/derive';
+import type { ViewsState } from '../lib/hooks';
+import type { CommuteRisk, ValleyDay, WeatherAlert } from '../lib/types';
+
+const STATION: Record<string, string> = { vail: 'SNOTEL Vail Mountain', 'beaver-creek': 'SNOTEL McCoy Park' };
+
+const denverShort = (iso: string) =>
+  new Intl.DateTimeFormat('en-US', { timeZone: 'America/Denver', weekday: 'short', hour: 'numeric', minute: '2-digit' }).format(new Date(iso));
+
+function AlertBlock({ alerts, nowMs }: { alerts: WeatherAlert[]; nowMs: number }) {
+  const live = alerts.filter((a) => !a.ends || Date.parse(a.ends) > nowMs);
+  if (!live.length) return null;
+  return (
+    <section className="alert" aria-label="Weather alerts">
+      <div className="label">Weather alert{live.length > 1 ? 's' : ''}</div>
+      {live.map((a) => {
+        const started = !a.onset || Date.parse(a.onset) <= nowMs;
+        return (
+          <div key={a.event + (a.onset ?? '')} style={{ marginBottom: 10 }}>
+            <div className="ev">{a.event}</div>
+            <div className="when">
+              {started ? (a.ends ? `Until ${denverShort(a.ends)}` : 'In effect') : `From ${denverShort(a.onset!)}${a.ends ? ` until ${denverShort(a.ends)}` : ''}`}
+            </div>
+          </div>
+        );
+      })}
+    </section>
+  );
+}
+
+function Drive({ title, c }: { title: string; c: CommuteRisk }) {
+  return (
+    <div className="cm">
+      <div className="between">
+        <div className="label">
+          {title} &nbsp;·&nbsp; {c.window}
+        </div>
+        <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
+          <span style={{ fontSize: 15, fontWeight: 600 }}>{c.label}</span>
+          <Meter level={c.level} />
+        </div>
+      </div>
+      <p>{c.note}</p>
+    </div>
+  );
+}
+
+function Valley({ v, when }: { v: ValleyDay; when: 'today' | 'tomorrow' | 'stale' }) {
+  const lead = when === 'tomorrow' ? 'Tomorrow in Eagle' : 'Overnight in Eagle';
+  const range = fmtRange(v.overnight.high >= 0.5 ? v.overnight : v.day);
+  const big = v.rain && v.day.high < 0.4 ? 'Rain' : range === 'Trace' ? 'Dry' : range;
+  const bits = [v.lowF !== null ? `Low ${v.lowF}°F` : null, v.gustMph !== null && v.gustMph >= 20 ? `gusts ${v.gustMph} mph` : v.gustMph !== null ? 'light wind' : null].filter(Boolean);
+  return (
+    <section className="sec" aria-label="Eagle Valley">
+      <div className="label">Eagle Valley</div>
+      <h2 className="h2">Down the valley</h2>
+      <div className="panel between" style={{ marginTop: 18 }}>
+        <div className="fed" style={{ fontSize: 48, lineHeight: 1 }}>
+          {big}
+        </div>
+        <div style={{ textAlign: 'right', fontSize: 13, lineHeight: 1.5, color: 'var(--umber2)' }}>
+          {lead}
+          <br />
+          {bits.join(' · ')}
+        </div>
+      </div>
+      <div style={{ marginTop: 6 }}>
+        <Drive title="Morning drive" c={v.morning} />
+        <Drive title="Evening drive" c={v.evening} />
+        <div className="cm">
+          <div className="between">
+            <div className="label">Plowing</div>
+            <div style={{ fontSize: 15, fontWeight: 600 }}>{v.plow.label}</div>
+          </div>
+          <p>{v.plow.note}</p>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+function Afd({ text, issued }: { text: string; issued: string }) {
+  const paras = text
+    .split(/\n\s*\n/)
+    .map((p) => p.replace(/\s*\n\s*/g, ' ').trim())
+    .filter(Boolean)
+    .slice(0, 14);
+  return (
+    <details className="afd">
+      <summary>
+        <span className="label">The forecaster · NWS Grand Junction</span>
+        <span className="label">Read</span>
+      </summary>
+      <div className="label" style={{ marginTop: 6 }}>
+        Issued {denverShort(issued)}
+      </div>
+      {paras.map((p, i) => (
+        <p key={i}>{p}</p>
+      ))}
+    </details>
+  );
+}
+
+function Content({ p, nowMs, state }: { p: Primary; nowMs: number; state: ViewsState }) {
+  const calls = resortCalls(p);
+  const lead = leader(calls);
+  const day = lead?.day ?? null;
+  const next = nextShot(state.views.outlook, p.target);
+  const valley = primaryValley(p);
+  const alerts = primaryAlerts(p);
+  const afd = primaryAfd(p);
+  const best = day ? (day.best === 'powder' ? day.powder : day.groomer) : null;
+  const tl = lead ? timelineAt(lead.timeline, 8) : null;
+  const heading = p.when === 'tomorrow' ? 'Tomorrow’s call' : p.when === 'today' ? 'Today’s call' : 'Last call';
+  const kindName = p.kind === 'morning' ? 'Morning report' : 'Evening briefing';
+  const degraded = (p.morning ?? p.evening)?.degraded ?? [];
+  const recap = p.evening?.todayRecap.find((r) => r.resort === lead?.resort);
+
+  return (
+    <>
+      {p.when === 'stale' && (
+        <div className="banner" role="status">
+          This report is from {fmtDateLong(p.target)}. A fresh one is published at 5:30 AM, 12:45 PM and 6:45 PM.
+        </div>
+      )}
+      <div className="pad label" style={{ paddingTop: 20 }}>
+        {fmtDateLong(p.target)} &nbsp;·&nbsp; {kindName}
+      </div>
+      <Illustration />
+
+      {day && lead ? (
+        <>
+          <div className="verdict">
+            <div>
+              <div className="label">{heading}</div>
+              <div className={`word ${day.verdict}`}>{verdictName(day.verdict)}.</div>
+            </div>
+            <div className="conf">
+              <div className="big num">{Math.round(day.confidence * 100)}%</div>
+              <div className="label" style={{ marginTop: 6 }}>
+                Confidence
+              </div>
+              <div style={{ fontSize: 12, color: 'var(--umber)', marginTop: 2 }}>{day.modelsUsed} models</div>
+            </div>
+          </div>
+          <div className="lede">{heroLine(lead, p, next)}</div>
+          <div className="ratings">
+            <div>
+              <div className="label">Powder</div>
+              <div className="big num">{fmtStars(day.powder.stars)}</div>
+              <Stars value={day.powder.stars} color={POWDER} size={24} />
+            </div>
+            <div>
+              <div className="label">Groomer</div>
+              <div className="big num">{fmtStars(day.groomer.stars)}</div>
+              <Stars value={day.groomer.stars} color={GROOMER} size={24} />
+            </div>
+          </div>
+
+          {best && best.factors.length > 0 && (
+            <section className="sec" aria-label="Why">
+              <div className="label">Why</div>
+              <div style={{ marginTop: 10 }}>
+                {best.factors.slice(0, 4).map((f) => {
+                  const tone = factorTone(f);
+                  return (
+                    <div key={f} className="why">
+                      <div className={`mk ${tone}`} aria-hidden="true">
+                        {tone === 'plus' ? '+' : '−'}
+                      </div>
+                      <div>{capFirst(f)}.</div>
+                    </div>
+                  );
+                })}
+              </div>
+            </section>
+          )}
+        </>
+      ) : (
+        <div className="pad" style={{ paddingTop: 26 }}>
+          <div className="h2">No call yet</div>
+          <p style={{ fontSize: 16, lineHeight: 1.5 }}>The forecast models did not return data for this run. The next update is on its way.</p>
+        </div>
+      )}
+
+      <section className="sec" aria-label="The mountains">
+        <h2 className="h2" style={{ marginTop: 0 }}>
+          The mountains
+        </h2>
+        <div style={{ marginTop: 8 }}>
+          {calls.map((c) => (
+            <div key={c.resort} className="row">
+              <div className="between">
+                <div className="fed" style={{ fontSize: 24 }}>
+                  {c.name}
+                </div>
+                {c.day && <Chip verdict={c.day.verdict} />}
+              </div>
+              <div className="sub">
+                {!c.day ? 'Forecast unavailable' : c.measured ? `${fmtInches(c.measured.inches)} measured${c.measured.partial ? ' so far' : ''}` : `Forecast ${fmtRange(c.day.snow24)} by 7 AM`}
+              </div>
+              {c.day && (
+                <div className="ratingline num">
+                  <div>
+                    <b>Powder</b>
+                    <Stars value={c.day.powder.stars} color={POWDER} />
+                  </div>
+                  <div>
+                    <b>Groomer</b>
+                    <Stars value={c.day.groomer.stars} color={GROOMER} />
+                  </div>
+                </div>
+              )}
+            </div>
+          ))}
+        </div>
+      </section>
+
+      {lead && day && (
+        <section className="sec" aria-label="On the hill">
+          <div className="label">
+            On the hill &nbsp;·&nbsp; {lead.name} &nbsp;·&nbsp; {tl ? fmtClockHour(tl.hour) : '8 AM'}
+          </div>
+          {tl && (
+            <div className="tbl num" role="table" aria-label="Temperature by elevation">
+              <div className="h" />
+              <div className="h label">Top</div>
+              <div className="h label">Mid</div>
+              <div className="h label">Base</div>
+              <div className="k last">Temp</div>
+              <div className="v last">{tl.tempTopF ?? '—'}°F</div>
+              <div className="v last">{tl.tempMidF ?? '—'}°F</div>
+              <div className="v last">{tl.tempBaseF ?? '—'}°F</div>
+            </div>
+          )}
+          {day.conditions.topFeelsF !== null && (
+            <p style={{ margin: '14px 0 0', fontSize: 15, lineHeight: 1.5 }} className="num">
+              Up top it feels like {day.conditions.topFeelsF}°F, with wind {day.conditions.topWindMph ?? '—'} mph
+              {day.conditions.topGustMph ? ` and gusts to ${day.conditions.topGustMph}` : ''}.
+            </p>
+          )}
+          {lead.measured && (
+            <div className="panel between" style={{ marginTop: 20 }}>
+              <div>
+                <div className="label dark">Measured {lead.measured.partial ? 'since 6 PM' : 'overnight'}</div>
+                <div style={{ fontSize: 13, color: 'var(--umber2)', marginTop: 6, lineHeight: 1.4 }}>
+                  {lead.measured.range ? `Range ${lead.measured.range[0]}–${fmtInches(lead.measured.range[1])}` : ''}
+                  {lead.measured.ratio ? ` · ${Math.round(lead.measured.ratio)}:1 ratio` : ''}
+                  <br />
+                  {STATION[lead.resort]}
+                </div>
+              </div>
+              <div className="fed num" style={{ fontSize: 52, lineHeight: 1 }}>
+                {fmtInches(lead.measured.inches)}
+              </div>
+            </div>
+          )}
+          {recap && recap.observedInches !== null && (
+            <div className="panel between" style={{ marginTop: 20 }}>
+              <div>
+                <div className="label dark">Measured today</div>
+                <div style={{ fontSize: 13, color: 'var(--umber2)', marginTop: 6 }}>{recap.forecastInches !== null ? `Forecast said ${fmtInches(recap.forecastInches)}` : lead.name}</div>
+              </div>
+              <div className="fed num" style={{ fontSize: 52, lineHeight: 1 }}>
+                {fmtInches(recap.observedInches)}
+              </div>
+            </div>
+          )}
+        </section>
+      )}
+
+      {valley && <Valley v={valley} when={p.when} />}
+      <AlertBlock alerts={alerts} nowMs={nowMs} />
+      {afd && <Afd text={afd.text} issued={afd.issued} />}
+
+      <div className="foot">
+        {degraded.length > 0 && (
+          <>
+            Partial data this run ({degraded.join(', ')}). <br />
+          </>
+        )}
+        Built from {day?.modelsUsed ?? 0} forecast models and Vail, McCoy Park and Beaver Creek SNOTEL stations. Ratings are rough guides; your journal teaches them.
+        {state.failed.length > 0 && <> Some data could not refresh just now.</>}
+      </div>
+    </>
+  );
+}
+
+export function Today({ state, nowMs }: { state: ViewsState; nowMs: number }) {
+  const p = pickPrimary(state.views, nowMs);
+  const upd = p ? updatedLabel(p.generatedAt, nowMs) : { top: 'Updated', bottom: '—' };
+  return (
+    <>
+      <Header top={upd.top} bottom={upd.bottom} />
+      <div className="rule" />
+      {p ? (
+        <Content p={p} nowMs={nowMs} state={state} />
+      ) : state.loading ? (
+        <Loading />
+      ) : (
+        <Empty title="Nothing yet" onRetry={state.reload}>
+          {state.offline ? 'Could not reach the forecast data. Check your connection and try again.' : 'The first report publishes at 5:30 AM, 12:45 PM and 6:45 PM Mountain.'}
+        </Empty>
+      )}
+    </>
+  );
+}

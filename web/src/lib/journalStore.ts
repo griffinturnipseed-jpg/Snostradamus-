@@ -1,0 +1,95 @@
+import type { JournalTag } from './derive';
+import { PROJECT_ID } from './firestore';
+
+export interface JournalEntry {
+  date: string;
+  resort: 'vail' | 'beaver-creek' | 'other';
+  skied: boolean;
+  powder: number | null;
+  groomer: number | null;
+  tags: JournalTag[];
+  notes: string;
+  updatedAt: number;
+}
+
+const LOCAL_KEY = 'snos.journal.v1';
+
+export function readLocal(): JournalEntry[] {
+  try {
+    return JSON.parse(localStorage.getItem(LOCAL_KEY) ?? '[]') as JournalEntry[];
+  } catch {
+    return [];
+  }
+}
+
+export function saveLocal(e: JournalEntry): JournalEntry[] {
+  const all = readLocal().filter((x) => !(x.date === e.date && x.resort === e.resort));
+  all.push(e);
+  all.sort((a, b) => a.date.localeCompare(b.date));
+  try {
+    localStorage.setItem(LOCAL_KEY, JSON.stringify(all));
+  } catch {
+    /* ignore */
+  }
+  return all;
+}
+
+/** Firebase web config comes from build-time env vars (they identify the project; they are not secrets). */
+const cfg = {
+  apiKey: import.meta.env.VITE_FIREBASE_API_KEY as string | undefined,
+  appId: import.meta.env.VITE_FIREBASE_APP_ID as string | undefined,
+  authDomain: (import.meta.env.VITE_FIREBASE_AUTH_DOMAIN as string | undefined) ?? `${PROJECT_ID}.firebaseapp.com`,
+};
+export const syncConfigured = Boolean(cfg.apiKey && cfg.appId);
+
+type Fb = {
+  auth: import('firebase/auth').Auth;
+  db: import('firebase/firestore').Firestore;
+  fs: typeof import('firebase/firestore');
+  au: typeof import('firebase/auth');
+};
+let fbPromise: Promise<Fb> | null = null;
+
+function fb(): Promise<Fb> {
+  if (!fbPromise) {
+    fbPromise = (async () => {
+      const [{ initializeApp }, au, fs] = await Promise.all([import('firebase/app'), import('firebase/auth'), import('firebase/firestore')]);
+      const app = initializeApp({ apiKey: cfg.apiKey, appId: cfg.appId, authDomain: cfg.authDomain, projectId: PROJECT_ID });
+      return { auth: au.getAuth(app), db: fs.getFirestore(app), fs, au };
+    })();
+  }
+  return fbPromise;
+}
+
+export async function watchUser(cb: (email: string | null) => void): Promise<() => void> {
+  if (!syncConfigured) {
+    cb(null);
+    return () => {};
+  }
+  const { auth, au } = await fb();
+  return au.onAuthStateChanged(auth, (u) => cb(u?.email ?? null));
+}
+
+export async function signIn(): Promise<void> {
+  const { auth, au } = await fb();
+  await au.signInWithPopup(auth, new au.GoogleAuthProvider());
+}
+
+export async function signOutUser(): Promise<void> {
+  const { auth, au } = await fb();
+  await au.signOut(auth);
+}
+
+export const entryId = (e: Pick<JournalEntry, 'date' | 'resort'>) => `${e.date}_${e.resort}`;
+
+/** Write to Firestore (rules allow only the owner's Google account and validate the shape). */
+export async function saveRemote(e: JournalEntry): Promise<void> {
+  const { db, fs } = await fb();
+  await fs.setDoc(fs.doc(db, 'journal', entryId(e)), e);
+}
+
+export async function loadRemote(): Promise<JournalEntry[]> {
+  const { db, fs } = await fb();
+  const snap = await fs.getDocs(fs.collection(db, 'journal'));
+  return snap.docs.map((d) => d.data() as JournalEntry).sort((a, b) => a.date.localeCompare(b.date));
+}

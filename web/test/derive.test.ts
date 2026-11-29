@@ -1,0 +1,143 @@
+import { describe, expect, it } from 'vitest';
+import { addDays, denverNow, dowShort, factorTone, fmtDateLong, fmtInches, fmtRange, heroLine, leader, nextShot, pickPrimary, resortCalls, updatedLabel, verdictName } from '../src/lib/derive';
+import { decodeFields } from '../src/lib/firestore';
+import type { DayForecast, EveningView, MorningView, OutlookView, Views } from '../src/lib/types';
+
+const day = (over: Partial<DayForecast> = {}): DayForecast => ({
+  date: '2026-11-29', label: 'Sun 11/29', leadDays: 0, resort: 'vail',
+  powder: { stars: 4.5, score: 90, factors: [] }, groomer: { stars: 3, score: 60, factors: [] },
+  best: 'powder', verdict: 'go', confidence: 0.72, confidenceLabel: 'high',
+  snow24: { median: 9, low: 8, high: 10 }, snow48In: 9,
+  conditions: { overnightLowF: 10, topTempF: 12, topFeelsF: -2, topWindMph: 14, topGustMph: 26, baseTempF: 21 },
+  modelsUsed: 6, flags: [], ...over,
+});
+
+const morning = (date: string, generatedAt: number): MorningView => ({
+  generatedAt, kind: 'morning', degraded: [], date,
+  resorts: [
+    { resort: 'vail', name: 'Vail', today: day({ date }), overnight: { observedInches: 6.5, observedRange: [5.5, 7.5], observedRatio: 12, modelInches: 8, partial: true, usable: true }, timeline: [], tomorrow: null },
+    { resort: 'beaver-creek', name: 'Beaver Creek', today: day({ resort: 'beaver-creek', powder: { stars: 4, score: 80, factors: [] }, groomer: { stars: 3.5, score: 70, factors: [] } }), overnight: { observedInches: null, observedRange: null, observedRatio: null, modelInches: null, partial: true, usable: false }, timeline: [], tomorrow: null },
+  ],
+  now: [], alerts: [], afd: null,
+});
+
+const evening = (date: string, generatedAt: number): EveningView => ({
+  generatedAt, kind: 'evening', degraded: [], date, tomorrow: addDays(date, 1),
+  resorts: [{ resort: 'vail', name: 'Vail', tomorrow: day({ date: addDays(date, 1) }), timeline: [], next: [], change: null, betterLater: null }],
+  todayRecap: [], alerts: [], afd: null,
+});
+
+// 2026-11-29 12:00 MST = 19:00Z; 2026-11-29 19:30 MST = 02:30Z next day.
+const SUN_NOON = Date.UTC(2026, 10, 29, 19, 0);
+const SUN_730PM = Date.UTC(2026, 10, 30, 2, 30);
+const MON_1230AM = Date.UTC(2026, 10, 30, 7, 30);
+const views = (m: MorningView | null, e: EveningView | null): Views => ({ morning: m, evening: e, outlook: null, trends: null });
+
+describe('dates', () => {
+  it('reads Denver wall-clock date and hour', () => {
+    expect(denverNow(SUN_NOON)).toEqual({ date: '2026-11-29', hour: 12 });
+    expect(denverNow(SUN_730PM)).toEqual({ date: '2026-11-29', hour: 19 });
+    expect(denverNow(MON_1230AM)).toEqual({ date: '2026-11-30', hour: 0 });
+  });
+  it('adds days across month ends and formats', () => {
+    expect(addDays('2026-11-30', 1)).toBe('2026-12-01');
+    expect(fmtDateLong('2026-11-29')).toBe('Sunday, November 29');
+    expect(dowShort('2026-11-29')).toBe('Sun');
+  });
+  it('labels updates', () => {
+    expect(updatedLabel(Date.UTC(2026, 10, 29, 12, 31), SUN_NOON).bottom).toBe('5:31 AM');
+    expect(updatedLabel(Date.UTC(2026, 10, 28, 12, 31), SUN_NOON).bottom).toBe('Sat 5:31 AM');
+  });
+});
+
+describe('numbers and words', () => {
+  it('names verdicts with Watch in the middle', () => {
+    expect([verdictName('go'), verdictName('maybe'), verdictName('wait')]).toEqual(['Go', 'Watch', 'Wait']);
+  });
+  it('formats snow', () => {
+    expect(fmtRange({ median: 9, low: 8, high: 10 })).toBe('8–10″');
+    expect(fmtRange({ median: 9, low: 8.6, high: 9.4 })).toBe('~9″');
+    expect(fmtRange({ median: 5, low: 3, high: 8 })).toBe('3–8″');
+    expect(fmtRange({ median: 0.1, low: 0, high: 0.2 })).toBe('Trace');
+    expect(fmtInches(6.5)).toBe('6.5″');
+    expect(fmtInches(6)).toBe('6″');
+  });
+  it('tints rating factors', () => {
+    expect(factorTone('cold, light density')).toBe('plus');
+    expect(factorTone('windy up top (gusts 35 mph)')).toBe('minus');
+    expect(factorTone('capped: thin base')).toBe('minus');
+  });
+});
+
+describe('which report to show', () => {
+  const m = morning('2026-11-29', Date.UTC(2026, 10, 29, 12, 31));
+  const e = evening('2026-11-28', Date.UTC(2026, 10, 29, 1, 50)); // last night's briefing, about Sunday
+  const eTonight = evening('2026-11-29', Date.UTC(2026, 10, 30, 1, 50)); // tonight's, about Monday
+
+  it('midday shows this morning’s report', () => {
+    const p = pickPrimary(views(m, e), SUN_NOON)!;
+    expect(p.kind).toBe('morning');
+    expect(p.when).toBe('today');
+  });
+  it('after the evening briefing, shows tomorrow', () => {
+    const p = pickPrimary(views(m, eTonight), SUN_730PM)!;
+    expect(p.kind).toBe('evening');
+    expect(p.when).toBe('tomorrow');
+    expect(p.target).toBe('2026-11-30');
+  });
+  it('early evening before the briefing falls back to today’s morning report', () => {
+    const p = pickPrimary(views(m, e), Date.UTC(2026, 10, 30, 0, 30))!; // 5:30 pm Sunday
+    expect(p.kind).toBe('morning');
+    expect(p.when).toBe('today');
+  });
+  it('just after midnight, last night’s briefing is today', () => {
+    const p = pickPrimary(views(m, eTonight), MON_1230AM)!;
+    expect(p.kind).toBe('evening');
+    expect(p.when).toBe('today');
+  });
+  it('flags a stale report and handles nothing', () => {
+    const old = morning('2026-11-20', Date.UTC(2026, 10, 20, 12, 31));
+    expect(pickPrimary(views(old, null), SUN_NOON)!.when).toBe('stale');
+    expect(pickPrimary(views(null, null), SUN_NOON)).toBeNull();
+  });
+});
+
+describe('the featured resort and the hero line', () => {
+  const m = morning('2026-11-29', Date.UTC(2026, 10, 29, 12, 31));
+  const p = pickPrimary(views(m, null), SUN_NOON)!;
+  it('picks the best rating', () => {
+    const lead = leader(resortCalls(p))!;
+    expect(lead.resort).toBe('vail');
+  });
+  it('writes a Go line using measured snow', () => {
+    const lead = leader(resortCalls(p))!;
+    expect(heroLine(lead, p, null)).toBe('Vail powder, 6.5″ of new snow. Call in late.');
+  });
+  it('a Wait names the next shot', () => {
+    const lead = leader(resortCalls(p))!;
+    lead.day = day({ verdict: 'wait' });
+    const outlook = {
+      generatedAt: 0, kind: 'midday', degraded: [], today: '2026-11-29', alerts: [], dates: ['2026-11-30', '2026-12-01'],
+      resorts: [{ resort: 'vail', name: 'Vail', bestDate: null, days: [day({ date: '2026-11-30', verdict: 'wait' }), day({ date: '2026-12-01', label: 'Tue 12/1', verdict: 'go' })] }],
+    } as OutlookView;
+    const next = nextShot(outlook, '2026-11-29');
+    expect(next?.label).toBe('Tue 12/1');
+    expect(heroLine(lead, p, next)).toBe('Not worth skipping for. Next shot: Tue 12/1.');
+  });
+});
+
+describe('Firestore REST decoding', () => {
+  it('decodes typed values, nested maps and arrays', () => {
+    const out = decodeFields({
+      date: { stringValue: '2026-11-29' },
+      generatedAt: { integerValue: '1795000000000' },
+      conf: { doubleValue: 0.72 },
+      ok: { booleanValue: true },
+      none: { nullValue: null },
+      list: { arrayValue: { values: [{ integerValue: '1' }, { stringValue: 'x' }] } },
+      empty: { arrayValue: {} },
+      nested: { mapValue: { fields: { a: { doubleValue: 4.5 } } } },
+    });
+    expect(out).toEqual({ date: '2026-11-29', generatedAt: 1795000000000, conf: 0.72, ok: true, none: null, list: [1, 'x'], empty: [], nested: { a: 4.5 } });
+  });
+});

@@ -4,6 +4,7 @@ import { addDays } from '../time';
 import { DayForecast, ForecastContext, HourPoint, ResortOutlook, buildOutlook, dayTimeline, forecastDay } from './forecast';
 import { NowObs } from './observations';
 import { DayActuals, Scorecard } from './verify';
+import { ValleyDay, valleyDay, valleyDays } from './valley';
 
 /**
  * View documents — the only things the front end reads. Each is a single Firestore doc so the site needs
@@ -36,12 +37,14 @@ export interface OutlookView extends ViewMeta {
   alerts: WeatherAlert[];
   /** Tomorrow-first dates covered. */
   dates: string[];
+  /** Eagle Valley life block per date (aligned with `dates`): drive, plows, valley snow. Not a ski rating. */
+  valley: (ValleyDay | null)[];
 }
 
 export function buildOutlookView(ctx: ForecastContext, meta: ViewMeta, alerts: WeatherAlert[]): OutlookView {
   // Today's ski morning is already decided by 7 am, so the outlook starts tomorrow (the morning report owns today).
   const dates = Array.from({ length: OUTLOOK_DAYS }, (_, i) => addDays(ctx.today, i + 1));
-  return { ...meta, today: ctx.today, resorts: buildOutlook(ctx, dates), alerts, dates };
+  return { ...meta, today: ctx.today, resorts: buildOutlook(ctx, dates), alerts, dates, valley: valleyDays(ctx, dates) };
 }
 
 export interface ResortMorning {
@@ -70,6 +73,8 @@ export interface MorningView extends ViewMeta {
   now: NowObs[];
   alerts: WeatherAlert[];
   afd: { issued: string; text: string } | null;
+  /** Eagle Valley life block for today (drive, plows, valley snow). */
+  valley: ValleyDay | null;
 }
 
 export function buildMorningView(
@@ -106,7 +111,7 @@ export function buildMorningView(
       tomorrow: forecastDay(ctx, r.id, tomorrow),
     };
   });
-  return { ...meta, date, resorts, now, alerts, afd };
+  return { ...meta, date, resorts, now, alerts, afd, valley: valleyDay(ctx, date) };
 }
 
 export interface ResortEvening {
@@ -131,6 +136,8 @@ export interface EveningView extends ViewMeta {
   todayRecap: { resort: ResortId; observedInches: number | null; forecastInches: number | null }[];
   alerts: WeatherAlert[];
   afd: { issued: string; text: string } | null;
+  /** Eagle Valley life block for tomorrow. */
+  valley: ValleyDay | null;
 }
 
 export function buildEveningView(
@@ -177,7 +184,7 @@ export function buildEveningView(
     observedInches: actuals?.byResort[r.id]?.usable ? actuals.byResort[r.id]!.inches : null,
     forecastInches: morning?.resorts.find((m) => m.resort === r.id)?.today?.snow24.median ?? null,
   }));
-  return { ...meta, date: ctx.today, tomorrow, resorts, todayRecap, alerts, afd };
+  return { ...meta, date: ctx.today, tomorrow, resorts, todayRecap, alerts, afd, valley: valleyDay(ctx, tomorrow) };
 }
 
 // ---------------------------------------------------------------------------
