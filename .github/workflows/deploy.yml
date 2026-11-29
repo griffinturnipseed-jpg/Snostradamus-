@@ -1,4 +1,5 @@
 name: Deploy backend
+# Deploys on push to main (when backend files change) or manually via Run workflow.
 on:
   push:
     branches: [main]
