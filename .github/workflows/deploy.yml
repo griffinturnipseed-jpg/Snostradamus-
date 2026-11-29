@@ -1,5 +1,5 @@
 name: Deploy backend
-# Deploys on push to main (when backend files change) or manually via Run workflow.
+# Deploys on push to main (when backend files change) or manually via Run workflow. Needs Blaze billing on the Firebase project.
 on:
   push:
     branches: [main]
