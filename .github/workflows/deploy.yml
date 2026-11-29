@@ -24,4 +24,4 @@ jobs:
       - name: Deploy
         env:
           GOOGLE_APPLICATION_CREDENTIALS: ${{ runner.temp }}/sa.json
-        run: npx --yes firebase-tools@15 deploy --only functions,firestore --project "snostradamus" --non-interactive
+        run: npx --yes firebase-tools@15 deploy --only functions,firestore --project "snostradamus" --non-interactive --force
