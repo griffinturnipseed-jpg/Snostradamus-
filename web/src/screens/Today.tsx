@@ -1,11 +1,14 @@
-import { useEffect, useState } from 'react';
+import { Fragment, useEffect, useState } from 'react';
 import { FiveDay } from '../components/FiveDay';
 import { Empty, GROOMER, Header, Illustration, Loading, Meter, POWDER, Stars } from '../components/parts';
 import {
   type Primary,
   addDays,
   denverNow,
+  awaitingResortReport,
   capFirst,
+  fmtTime,
+  resortReportsFor,
   detailLines,
   factorTone,
   fmtClockHour,
@@ -26,6 +29,7 @@ import {
   updatedLabel,
   verdictName,
 } from '../lib/derive';
+import { useReferenceGap } from '../lib/hooks';
 import type { ViewsState } from '../lib/hooks';
 import { dismissPrompt, dismissedPrompt, readLocal, recalledCall, rememberCall } from '../lib/journalStore';
 import type { CommuteRisk, ValleyDay, WeatherAlert } from '../lib/types';
@@ -162,6 +166,43 @@ function YesterdayPrompt({ nowMs }: { nowMs: number }) {
   );
 }
 
+/** The resorts' own morning reports, shown as soon as they are out. */
+function ResortReports({ nowMs }: { nowMs: number }) {
+  const gap = useReferenceGap();
+  const date = denverNow(nowMs).date;
+  const rows = resortReportsFor(gap, date);
+  if (rows.length === 0) {
+    if (!awaitingResortReport(nowMs, false)) return null;
+    return (
+      <section className="sec" aria-label="Resort reports">
+        <div className="label">Resort reports</div>
+        <p style={{ fontSize: 14, lineHeight: 1.5, margin: '10px 0 0', color: 'var(--umber)' }}>The resorts post around 5:30 AM. Theirs will appear here as soon as it is out.</p>
+      </section>
+    );
+  }
+  const at = rows.find((r) => r.reportedAt)?.reportedAt ?? null;
+  const val = (x: number | null) => (x === null ? '—' : fmtInches(x));
+  return (
+    <section className="sec" aria-label="Resort reports">
+      <div className="label">Resort reports{at ? ` · ${fmtTime(at)}` : ''}</div>
+      <div className="tbl num" style={{ gridTemplateColumns: '1.3fr repeat(3, minmax(0, 1fr))', marginTop: 8 }}>
+        <div className="h" />
+        <div className="h label">New</div>
+        <div className="h label">48 hr</div>
+        <div className="h label">Base</div>
+        {rows.map((r, i) => (
+          <Fragment key={r.resort}>
+            <div className={`k${i === rows.length - 1 ? ' last' : ''}`}>{r.resort === 'vail' ? 'Vail' : 'Beaver Creek'}</div>
+            <div className={`v num${i === rows.length - 1 ? ' last' : ''}`}>{val(r.newIn)}</div>
+            <div className={`v num${i === rows.length - 1 ? ' last' : ''}`}>{val(r.h48In)}</div>
+            <div className={`v num${i === rows.length - 1 ? ' last' : ''}`}>{val(r.baseIn)}</div>
+          </Fragment>
+        ))}
+      </div>
+    </section>
+  );
+}
+
 function Content({ p, nowMs, state }: { p: Primary; nowMs: number; state: ViewsState }) {
   const calls = resortCalls(p);
   const lead = leader(calls);
@@ -222,6 +263,8 @@ function Content({ p, nowMs, state }: { p: Primary; nowMs: number; state: ViewsS
               <Stars value={day.groomer.stars} color={GROOMER} size={24} />
             </div>
           </div>
+
+          <ResortReports nowMs={nowMs} />
 
           {best && best.factors.length > 0 && (
             <section className="sec" aria-label="Why">

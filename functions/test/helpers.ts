@@ -138,6 +138,8 @@ export interface EnvOptions {
   failModels?: string[];
   nwsOk?: boolean;
   snotelFail?: boolean;
+  /** Extra mocked endpoints (e.g. the resort report feed). Unmatched URLs 404. */
+  extraRoutes?: Route[];
 }
 
 export function makeEnv(opts: EnvOptions) {
@@ -200,5 +202,5 @@ export function makeEnv(opts: EnvOptions) {
         { match: (u) => u.includes('/products/abc'), reply: () => ({ issuanceTime: '2026-11-26T09:00:00+00:00', productText: 'AREA FORECAST DISCUSSION ...' }) },
       ]
     : [];
-  return mockFetch([omRoute, snotelRoute, ...nwsRoutes]);
+  return mockFetch([omRoute, snotelRoute, ...nwsRoutes, ...(opts.extraRoutes ?? [])]);
 }

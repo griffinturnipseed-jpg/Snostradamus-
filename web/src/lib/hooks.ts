@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { loadViews } from './firestore';
-import type { Views } from './types';
+import { getDocument, loadViews } from './firestore';
+import type { ReferenceGap, Views } from './types';
 
 const CACHE_KEY = 'snos.views.v1';
 const EMPTY: Views = { morning: null, evening: null, outlook: null, trends: null };
@@ -113,4 +113,49 @@ export function useRoute(): Route {
     return () => window.removeEventListener('hashchange', on);
   }, []);
   return route;
+}
+
+const REF_CACHE_KEY = 'snos.ref.v1';
+
+/** The resorts' own morning reports (config/referenceGap). Cached for instant paint; refreshed every 5 minutes and on return to the tab. */
+export function useReferenceGap(): ReferenceGap | null {
+  const [gap, setGap] = useState<ReferenceGap | null>(() => {
+    try {
+      const raw = localStorage.getItem(REF_CACHE_KEY);
+      return raw ? (JSON.parse(raw) as ReferenceGap) : null;
+    } catch {
+      return null;
+    }
+  });
+  useEffect(() => {
+    let ac = new AbortController();
+    const load = () => {
+      ac.abort();
+      ac = new AbortController();
+      const mine = ac;
+      getDocument<ReferenceGap>('config/referenceGap', mine.signal)
+        .then((g) => {
+          if (mine.signal.aborted || !g) return;
+          setGap(g);
+          try {
+            localStorage.setItem(REF_CACHE_KEY, JSON.stringify(g));
+          } catch {
+            /* fine */
+          }
+        })
+        .catch(() => undefined);
+    };
+    load();
+    const id = window.setInterval(load, 5 * 60_000);
+    const onVis = () => {
+      if (document.visibilityState === 'visible') load();
+    };
+    document.addEventListener('visibilitychange', onVis);
+    return () => {
+      window.clearInterval(id);
+      document.removeEventListener('visibilitychange', onVis);
+      ac.abort();
+    };
+  }, []);
+  return gap;
 }

@@ -14,6 +14,7 @@ import { MorningView, ViewMeta, buildEveningView, buildMorningView, buildOutlook
 import { Calibration, recalibrate, updateRatioSuggestion } from './journal';
 import { ModelBias, updateModelBias } from './domain/modelbias';
 import { partialObservations } from './domain/stormnudge';
+import { ReferenceDoc, refreshReference } from './domain/reference';
 import { ledgerTrends } from './domain/trend';
 
 export interface PullDeps {
@@ -178,6 +179,11 @@ export async function runPull(kind: PullKind, deps: PullDeps): Promise<PullResul
   if (kind === 'morning') await updateRatioSuggestion(store, now);
   const modelBias = kind === 'morning' || touchedVerification.length ? await updateModelBias(store, now) : await store.get<ModelBias>('config', 'modelBias');
 
+  // Resort-reported snow: an optional reference. Never throws, never affects forecasts or ratings.
+  const actualsDocs = (await store.list<DayActuals>('actuals', { limit: 400 })).map((d) => d.data);
+  await refreshReference(store, http ?? {}, now, today, actualsDocs);
+  const referenceDocs = (await store.list<ReferenceDoc>('reference', { limit: 400 })).map((d) => d.data);
+
   // ---- 5. Contexts ------------------------------------------------------------------------------------------
   const appCfg = await store.get<{ ratio?: number }>('config', 'app');
   const ratio = appRatio(appCfg);
@@ -230,7 +236,7 @@ export async function runPull(kind: PullKind, deps: PullDeps): Promise<PullResul
   {
     const allActuals = (await store.list<DayActuals>('actuals', { limit: 400 })).map((d) => d.data).filter((d) => seasonId(d.date) === season);
     const hist = depthHistoryFromStations(stations, Array.from({ length: 30 }, (_, i) => addDays(today, i - 29)), (d) => denverInstant(d, 6));
-    await write('trends', buildTrendsView(allActuals, nowObs, hist, scorecard, meta, today));
+    await write('trends', buildTrendsView(allActuals, nowObs, hist, scorecard, meta, today, referenceDocs));
   }
 
   await store.set('meta', 'status', { updatedAt: now, [kind]: { at: now, pullId, degraded, modelsOk }, last: { kind, at: now, degraded } }, { merge: true });

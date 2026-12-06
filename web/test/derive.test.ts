@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { addDays, denverNow, dowShort, factorTone, fmtDateLong, fmtInches, fmtRange, forecastNotes, heroLine, leader, nextShot, pickPrimary, resortCalls, trendTag, updatedLabel, verdictName } from '../src/lib/derive';
+import { addDays, denverNow, dowShort, factorTone, fmtDateLong, fmtInches, fmtRange, awaitingResortReport, forecastNotes, gapSentence, resortReportsFor, heroLine, leader, nextShot, pickPrimary, resortCalls, resortReportFor, trendTag, updatedLabel, verdictName } from '../src/lib/derive';
 import { decodeFields } from '../src/lib/firestore';
-import type { DayForecast, EveningView, MorningView, OutlookView, Views } from '../src/lib/types';
+import type { DayForecast, EveningView, MorningView, OutlookView, ReferenceGap, Views } from '../src/lib/types';
 
 const day = (over: Partial<DayForecast> = {}): DayForecast => ({
   date: '2026-11-29', label: 'Sun 11/29', leadDays: 0, resort: 'vail',
@@ -166,5 +166,56 @@ describe('forecast notes', () => {
     expect(notes.every((n) => n.tone === 'plus')).toBe(true);
     expect(forecastNotes(day({ ratio: 7, trend: { deltaIn: -2, sinceHours: 12, dir: 'down' } })).map((n) => n.text)).toEqual(['Forecast down 2″ in the last 12 hours', 'Heavy, wet snow (about 7:1), so inches come slowly']);
     expect(forecastNotes(day({ ratio: 11 }))).toEqual([]);
+  });
+});
+
+describe('resort report comparison', () => {
+  const gap: ReferenceGap = {
+    updatedAt: 1,
+    lastFetch: { at: 1, ok: true, reportDate: '2026-12-05', error: null },
+    byResort: {},
+    recent: [
+      { date: '2026-12-05', resort: 'vail', resortIn: 4, measuredIn: 0 },
+      { date: '2026-12-05', resort: 'beaver-creek', resortIn: null, measuredIn: 2 },
+    ],
+  };
+
+  it('finds what the resort reported for a morning, or nothing', () => {
+    expect(resortReportFor(gap, '2026-12-05', 'vail')).toBe(4);
+    expect(resortReportFor(gap, '2026-12-05', 'beaver-creek')).toBeNull();
+    expect(resortReportFor(gap, '2026-12-04', 'vail')).toBeNull();
+    expect(resortReportFor(null, '2026-12-05', 'vail')).toBeNull();
+  });
+
+  it('says which way the two disagree, only once there is a factor', () => {
+    const base = { n: 6, meanMeasuredIn: 2.5, meanResortIn: 4, meanAbsErrIn: 1.5, within2: 4 };
+    expect(gapSentence('Vail', { ...base, factor: 1.6 })).toBe('Vail: over 6 mornings the station averaged 2.5″ and the resort 4″, within 2″ on 4 of 6. On snowy days Vail reports about 1.6× what the station sees.');
+    expect(gapSentence('Vail', { ...base, factor: 0.6 })).toContain('the station reads about 1.7× what Vail reports');
+    expect(gapSentence('Vail', { ...base, factor: 1.02 })).toContain('the two track closely');
+    expect(gapSentence('Vail', { ...base, n: 1, within2: 1, factor: null })).toBe('Vail: over 1 morning the station averaged 2.5″ and the resort 4″, within 2″ on 1 of 1.');
+  });
+});
+
+describe('resort reports on Today', () => {
+  const row = (resort: 'vail' | 'beaver-creek', resortIn: number | null, extra = {}) => ({ date: '2026-12-05', resort, resortIn, measuredIn: null, overnightIn: resortIn, h48In: 5, baseDepthIn: 20, reportedAt: 1, firstSeenAt: 2, ...extra });
+  const gap = (recent: ReturnType<typeof row>[]): ReferenceGap => ({ updatedAt: 1, lastFetch: { at: 1, ok: true, reportDate: '2026-12-05', error: null }, byResort: {}, recent });
+
+  it('lists the mornings\'s reports in resort order and skips empty ones', () => {
+    const g = gap([row('beaver-creek', 3), row('vail', 4), { ...row('vail', 9), date: '2026-12-04' }]);
+    expect(resortReportsFor(g, '2026-12-05')).toEqual([
+      { resort: 'vail', newIn: 4, h48In: 5, baseIn: 20, reportedAt: 1 },
+      { resort: 'beaver-creek', newIn: 3, h48In: 5, baseIn: 20, reportedAt: 1 },
+    ]);
+    expect(resortReportsFor(gap([row('vail', null, { overnightIn: null })]), '2026-12-05')).toEqual([]);
+    expect(resortReportsFor(null, '2026-12-05')).toEqual([]);
+  });
+
+  it('only says "waiting" in the early-morning window', () => {
+    const at = (h: number) => Date.UTC(2026, 11, 5, h + 7, 0); // Denver is UTC-7 in December
+    expect(awaitingResortReport(at(5), false)).toBe(true);
+    expect(awaitingResortReport(at(8), false)).toBe(true);
+    expect(awaitingResortReport(at(9), false)).toBe(false);
+    expect(awaitingResortReport(at(4), false)).toBe(false);
+    expect(awaitingResortReport(at(6), true)).toBe(false);
   });
 });

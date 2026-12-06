@@ -111,6 +111,12 @@ export const SCHEDULES: Record<PullKind, { cron: string; label: string }> = {
   evening: { cron: '45 18 * * *', label: '6:45 pm — 18z runs, evening briefing for tomorrow' },
 };
 
+/**
+ * Early-morning watch for the resorts' own snow reports (they post around 5:30-5:40 am). Every 15 minutes from
+ * 5:45 to 8:45; each check is a no-op once today's reports are on file.
+ */
+export const REPORT_WATCH = { cron: '*/15 5-8 * * *', startHour: 5, startMinute: 45, endHour: 8 };
+
 // ---------------------------------------------------------------------------
 // Snow physics / rating knobs
 // ---------------------------------------------------------------------------

@@ -1,9 +1,9 @@
 rules_version = '2';
 
 // Ski conditions — access model
-//   • views/*, scorecard/*, meta/*, config/calibration, config/ratioSuggestion: public read (site data, nothing personal)
+//   • views/*, scorecard/*, meta/*, config/calibration, ratioSuggestion, modelBias, referenceGap: public read (site data, nothing personal)
 //   • journal/*: owner only (read + validated write). Owner = the Google account below.
-//   • journalContext/*, actuals, ledger, verification, forecastRuns, obs*, viewsArchive: server-only (Admin SDK bypasses rules)
+//   • journalContext/*, actuals, ledger, verification, reference, forecastRuns, obs*, viewsArchive: server-only (Admin SDK bypasses rules)
 // Set OWNER_EMAIL before deploying (the deploy workflow substitutes it from a repo variable).
 service cloud.firestore {
   match /databases/{database}/documents {
@@ -18,7 +18,7 @@ service cloud.firestore {
     match /scorecard/{id} { allow read: if true; allow write: if false; }
     match /meta/{id} { allow read: if true; allow write: if false; }
     match /config/{id} {
-      allow read: if id in ['calibration', 'ratioSuggestion', 'modelBias'] || isOwner();
+      allow read: if id in ['calibration', 'ratioSuggestion', 'modelBias', 'referenceGap'] || isOwner();
       allow write: if false;
     }
 

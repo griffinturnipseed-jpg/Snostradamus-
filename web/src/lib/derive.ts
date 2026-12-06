@@ -1,4 +1,4 @@
-import type { DayForecast, EveningView, HourPoint, MorningView, ObservedDetail, OutlookView, Range, ResortId, ValleyDay, Verdict, Views, WeatherAlert } from './types';
+import type { ReferenceGap, DayForecast, EveningView, HourPoint, MorningView, ObservedDetail, OutlookView, Range, ResortId, ValleyDay, Verdict, Views, WeatherAlert } from './types';
 
 const TZ = 'America/Denver';
 
@@ -267,3 +267,36 @@ export function timelineAt(tl: HourPoint[], hour: number): HourPoint | null {
   if (!tl.length) return null;
   return [...tl].sort((a, b) => Math.abs(a.hour - hour) - Math.abs(b.hour - hour))[0]!;
 }
+
+/** What the resort reported for a morning, from the published reference check. */
+export function resortReportFor(gap: ReferenceGap | null, date: string, resort: ResortId): number | null {
+  return gap?.recent.find((r) => r.date === date && r.resort === resort)?.resortIn ?? null;
+}
+
+/** One plain sentence on how our station numbers compare with the resort's. */
+export function gapSentence(name: string, g: NonNullable<ReferenceGap['byResort'][ResortId]>): string {
+  const days = `${g.n} ${g.n === 1 ? 'morning' : 'mornings'}`;
+  const near = `within 2″ on ${g.within2} of ${g.n}`;
+  const lean = g.factor === null ? '' : g.factor >= 1.15 ? ` On snowy days ${name} reports about ${g.factor.toFixed(1)}× what the station sees.` : g.factor <= 0.87 ? ` On snowy days the station reads about ${(1 / g.factor).toFixed(1)}× what ${name} reports.` : ' On snowy days the two track closely.';
+  return `${name}: over ${days} the station averaged ${fmtInches(g.meanMeasuredIn)} and the resort ${fmtInches(g.meanResortIn)}, ${near}.${lean}`;
+}
+
+export interface ResortReportRow {
+  resort: ResortId;
+  newIn: number | null;
+  h48In: number | null;
+  baseIn: number | null;
+  reportedAt: number | null;
+}
+
+/** The resorts' own reports for one morning, in resort order, or [] if none are out yet. */
+export function resortReportsFor(gap: ReferenceGap | null, date: string): ResortReportRow[] {
+  const rows = (gap?.recent ?? []).filter((r) => r.date === date);
+  return (['vail', 'beaver-creek'] as ResortId[])
+    .map((id) => rows.find((r) => r.resort === id))
+    .filter((r): r is NonNullable<typeof r> => !!r && (r.resortIn !== null || (r.overnightIn ?? null) !== null))
+    .map((r) => ({ resort: r.resort, newIn: r.resortIn ?? r.overnightIn ?? null, h48In: r.h48In ?? null, baseIn: r.baseDepthIn ?? null, reportedAt: r.reportedAt ?? null }));
+}
+
+/** True in the early-morning window when the resorts' reports are due but not out yet (5:00 to 9:00 am). */
+export const awaitingResortReport = (nowMs: number, haveRows: boolean) => !haveRows && denverNow(nowMs).hour >= 5 && denverNow(nowMs).hour < 9;

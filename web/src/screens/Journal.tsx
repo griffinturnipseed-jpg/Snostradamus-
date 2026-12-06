@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import { GROOMER, Header, POWDER } from '../components/parts';
-import { addDays, denverNow, fmtDateLong, fmtInches, fmtStars, JOURNAL_TAGS, predictedFor } from '../lib/derive';
+import { addDays, denverNow, fmtDateLong, fmtInches, fmtStars, JOURNAL_TAGS, predictedFor, resortReportFor } from '../lib/derive';
+import { getDocument } from '../lib/firestore';
+import type { ReferenceGap } from '../lib/types';
 import type { JournalTag } from '../lib/derive';
 import type { ViewsState } from '../lib/hooks';
 import { describeAuthError, loadRemote, readLocal, replaceLocal, saveLocal, saveRemote, signIn, signOutUser, syncConfigured, watchUser } from '../lib/journalStore';
@@ -53,6 +55,14 @@ export function Journal({ state, nowMs }: { state: ViewsState; nowMs: number }) 
   const [tags, setTags] = useState<JournalTag[]>([]);
   const [notes, setNotes] = useState('');
   const [reported, setReported] = useState('');
+  const [refGap, setRefGap] = useState<ReferenceGap | null>(null);
+  useEffect(() => {
+    const ac = new AbortController();
+    getDocument<ReferenceGap>('config/referenceGap', ac.signal)
+      .then(setRefGap)
+      .catch(() => setRefGap(null));
+    return () => ac.abort();
+  }, []);
   const [skied, setSkied] = useState(true);
   const [worth, setWorth] = useState<'yes' | 'meh' | 'no' | null>(null);
   const [entries, setEntries] = useState<JournalEntry[]>(() => readLocal());
@@ -239,6 +249,11 @@ export function Journal({ state, nowMs }: { state: ViewsState; nowMs: number }) 
           value={reported}
           onChange={(e) => (setReported(e.target.value.replace(/[^0-9.]/g, '').slice(0, 4)), touch())}
         />
+        {reported.trim() === '' && resortReportFor(refGap, date, resort) !== null && (
+          <button type="button" className="tag" style={{ marginTop: 10 }} onClick={() => (setReported(String(resortReportFor(refGap, date, resort))), touch())}>
+            Use the resort’s own report: {fmtInches(resortReportFor(refGap, date, resort)!)}
+          </button>
+        )}
 
         {skied && (
           <>

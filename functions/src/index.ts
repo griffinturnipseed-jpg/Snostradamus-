@@ -1,7 +1,9 @@
 import { logger, setGlobalOptions } from 'firebase-functions/v2';
 import { onDocumentWritten } from 'firebase-functions/v2/firestore';
 import { onSchedule } from 'firebase-functions/v2/scheduler';
-import { PullKind, SCHEDULES, TZ } from './config';
+import { PullKind, REPORT_WATCH, SCHEDULES, TZ } from './config';
+import { checkForTodaysReport, inReportWatch } from './domain/reference';
+import { denverDate } from './time';
 import { JournalEntrySchema, buildJournalContext, recalibrate } from './journal';
 import { runPull } from './pipeline';
 import { FirestoreStore } from './store/firestore';
@@ -37,6 +39,18 @@ const job = (kind: PullKind) =>
 export const pullMorning = job('morning');
 export const pullMidday = job('midday');
 export const pullEvening = job('evening');
+
+/** Picks up the resorts' own morning reports soon after they post, so the app can show them first thing. */
+export const watchResortReports = onSchedule(
+  { schedule: REPORT_WATCH.cron, timeZone: TZ, timeoutSeconds: 60, retryCount: 0, memory: '256MiB' },
+  async () => {
+    const now = Date.now();
+    // The cron fires from 5:00; the reports aren't out before about 5:30, so start at 5:45.
+    if (!inReportWatch(now)) return;
+    const result = await checkForTodaysReport(getStore(), { attempts: 2, backoffMs: 500 }, now, denverDate(now));
+    logger.info('resort report check', { result });
+  },
+);
 
 /**
  * Journal entry written/updated by Griffin → attach server-side context (what we predicted vs what fell),

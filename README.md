@@ -18,6 +18,7 @@ This repo is the **backend** (Firebase: Cloud Scheduler + Functions + Firestore)
 | Pull (America/Denver) | Why then | Publishes |
 |---|---|---|
 | **5:30 am** | 00z + 06z runs are in (ECMWF 00z lands ~12:40 am MST), overnight snow is on the ground; ready ~5:45, retries before 6 | **morning report**, outlook, trends; finalizes + scores yesterday |
+| 5:45–8:45 am, every 15 min | resorts post their morning snow report ~5:30–5:40 | **resort report watch**: stores each resort's own report the moment the community feed has it (no-op once both are in); Today shows it |
 | 12:45 pm | 12z runs (ECMWF ~11:40 am–12:20 pm MST) | outlook (lunchtime look at tomorrow) |
 | **6:45 pm** | 18z runs; tomorrow's call | **evening briefing**, outlook |
 
@@ -25,7 +26,7 @@ Three scheduled jobs = within Cloud Scheduler's free allowance (3 per billing ac
 
 ## Key design decisions
 
-- **Verification is in liquid water.** Forecast and observed snow are compared as inches of water with the *same* precip-type rule (counted only when ≤ 34 °F). The snow ratio (default 10:1) only turns liquid into the inches we *display*. A suggested local ratio is tracked (`config/ratioSuggestion`) but never auto-applied; override with `config/app.ratio`.
+- **Verification is in liquid water.** Forecast and observed snow are compared as inches of water with the *same* precip-type rule (counted only when ≤ 34 °F). The snow ratio only turns liquid into the inches we *display*: it comes from the storm's temperature (about 7:1 near freezing to 19:1 when cold, 10:1 at 28 °F; `SNOW.defaultRatio` anchors the curve). A suggested local ratio is tracked (`config/ratioSuggestion`) but never auto-applied; override with `config/app.ratio`.
 - **Observed snow is a range, not a number.** SNOTEL SWE + precip are reconciled, noise-filtered (ratchet with a 0.15" deadband; spikes and rain-on-snow excluded), then shown as `~7" (6–9")` with the observed depth/SWE ratio.
 - **Ratings are transparent.** Every star rating returns the factors that moved it. Powder: effective new snow × snow-quality (storm temp) × wind × rain, capped by base depth. Groomer: overnight freeze, a little fresh snow on top, sun, wind, thaw risk.
 - **Confidence** = lead time × model agreement × number of models. Short-horizon models (HRRR, 48 h) never vote on days they don't cover.
@@ -38,7 +39,8 @@ Three scheduled jobs = within Cloud Scheduler's free allowance (3 per billing ac
 |---|---|---|
 | `views/{morning,evening,outlook,trends}` | public read | everything the site renders |
 | `scorecard/{season}`, `meta/status` | public read | accuracy table + freshness |
-| `config/{calibration,ratioSuggestion}` | public read | learned offsets, ratio suggestion |
+| `config/{calibration,ratioSuggestion,modelBias,referenceGap}` | public read | learned offsets, ratio suggestion, per-model corrections, station-vs-resort check |
+| `reference/{date}` | server-only | each resort's own morning report (from the community ski-run-scraper feed; optional, reference only) |
 | `journal/{id}` | owner only | Griffin's entries (validated in rules) |
 | `journalContext`, `actuals`, `ledger`, `verification`, `forecastRuns`, `obs`, `obsArchive`, `viewsArchive` | server only | raw archive and scoring |
 

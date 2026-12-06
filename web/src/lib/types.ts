@@ -186,7 +186,11 @@ export interface OutlookView extends ViewMeta {
 }
 
 export interface TrendsView extends ViewMeta {
-  daily: { date: string; resort: string; liquidIn: number; inches: number }[];
+  daily: { date: string; resort: string; liquidIn: number; inches: number; resortIn?: number | null }[];
+  /** First day station data covers; station totals only count from here. */
+  trackingSince?: string | null;
+  /** The resorts' own latest morning reports. */
+  resortReports?: { resort: string; date: string; newIn: number | null; last7In: number | null; seasonIn: number | null; baseDepthIn: number | null }[];
   totals: { resort: string; last7In: number; last30In: number; seasonIn: number }[];
   snowpack: { stationId: string; name: string; elevFt: number; depthIn: number | null; sweIn: number | null }[];
   depthHistory: Record<string, { date: string; depthIn: number | null; sweIn: number | null }[]>;
@@ -218,4 +222,23 @@ export interface ModelBias {
   factors: Record<string, number>;
   models: Record<string, { n: number; rawRatio: number | null; factor: number }>;
   minRows: number;
+}
+
+/** config/referenceGap: station-measured snow checked against what the resorts reported (public read). */
+export interface ReferenceGap {
+  updatedAt: number;
+  lastFetch: { at: number; ok: boolean; reportDate: string | null; error: string | null };
+  byResort: Partial<Record<ResortId, { n: number; meanMeasuredIn: number; meanResortIn: number; meanAbsErrIn: number; within2: number; factor: number | null }>>;
+  recent: {
+    date: string;
+    resort: ResortId;
+    resortIn: number | null;
+    measuredIn: number | null;
+    overnightIn?: number | null;
+    h48In?: number | null;
+    baseDepthIn?: number | null;
+    reportedAt?: number;
+    firstSeenAt?: number | null;
+  }[];
+  arrival?: { medianMin: number; n: number } | null;
 }

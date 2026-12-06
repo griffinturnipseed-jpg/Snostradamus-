@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react';
 import { Empty, Header, Loading } from '../components/parts';
 import { getDocument } from '../lib/firestore';
-import { fmtInches, resortShort, updatedLabel } from '../lib/derive';
+import { fmtInches, gapSentence, resortShort, updatedLabel } from '../lib/derive';
 import type { ViewsState } from '../lib/hooks';
-import type { Calibration, ModelBias, ResortId } from '../lib/types';
+import type { Calibration, ModelBias, ReferenceGap, ResortId } from '../lib/types';
 import { JOURNAL_TAG_LABELS } from '../lib/derive';
 
+const fmtDay = (d: string) => new Date(`${d}T12:00:00`).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
 const nameOf = (r: string) => (r === 'vail' ? 'Vail' : r === 'beaver-creek' ? 'Beaver Creek' : r);
 
 function Learned() {
@@ -83,6 +84,65 @@ function Learned() {
   );
 }
 
+/** Station readings checked against what each resort reported, so a wrong number gets noticed. */
+function MeasurementCheck() {
+  const [gap, setGap] = useState<ReferenceGap | null>(null);
+  useEffect(() => {
+    const ac = new AbortController();
+    getDocument<ReferenceGap>('config/referenceGap', ac.signal)
+      .then(setGap)
+      .catch(() => setGap(null));
+    return () => ac.abort();
+  }, []);
+  if (!gap) return null;
+  const resorts = (['vail', 'beaver-creek'] as ResortId[]).filter((r) => gap.byResort[r]);
+  const dates = [...new Set(gap.recent.filter((r) => r.measuredIn !== null || r.resortIn !== null).map((r) => r.date))].sort().reverse().slice(0, 7);
+  const cell = (d: string, r: ResortId) => {
+    const row = gap.recent.find((x) => x.date === d && x.resort === r);
+    if (!row) return '—';
+    return `${row.measuredIn === null ? '—' : fmtInches(row.measuredIn)} / ${row.resortIn === null ? '—' : fmtInches(row.resortIn)}`;
+  };
+  return (
+    <div className="pad" style={{ paddingTop: 36 }}>
+      <div className="label" style={{ borderBottom: '1px solid var(--ink)', paddingBottom: 10 }}>
+        Measurement check
+      </div>
+      {resorts.length === 0 ? (
+        <p style={{ fontSize: 15, lineHeight: 1.5, marginTop: 14 }}>
+          {gap.lastFetch.ok ? 'Collecting days where we have both the station and the resort’s report.' : 'The resort reports are unavailable right now. Station numbers are unaffected.'}
+        </p>
+      ) : (
+        resorts.map((r) => (
+          <p key={r} style={{ fontSize: 15, lineHeight: 1.5, marginTop: 14 }}>
+            {gapSentence(nameOf(r), gap.byResort[r]!)}
+          </p>
+        ))
+      )}
+      {gap.arrival && (
+        <p style={{ fontSize: 14, lineHeight: 1.5, marginTop: 14 }}>
+          Resort reports reach us about {gap.arrival.medianMin < 90 ? `${gap.arrival.medianMin} minutes` : `${Math.round(gap.arrival.medianMin / 60)} hours`} after the resort posts them ({gap.arrival.n} mornings).
+        </p>
+      )}
+      {dates.length > 0 && (
+        <>
+          <div className="tbl" style={{ gridTemplateColumns: `1fr repeat(${Math.max(1, resorts.length || 2)}, minmax(0, 1fr))`, marginTop: 14 }}>
+            <div className="h label">Morning</div>
+            {(resorts.length ? resorts : (['vail', 'beaver-creek'] as ResortId[])).map((r) => (
+              <div key={r} className="h label">
+                {resortShort(r)}
+              </div>
+            ))}
+            {dates.map((d, i) => (
+              <Row key={d} last={i === dates.length - 1} cells={[d.slice(5).replace('-', '/'), ...(resorts.length ? resorts : (['vail', 'beaver-creek'] as ResortId[])).map((r) => cell(d, r))]} />
+            ))}
+          </div>
+          <div style={{ marginTop: 10, fontSize: 12, lineHeight: 1.5, color: 'var(--umber)' }}>Station / resort report, new snow that morning. The resort’s figure is its own morning report.</div>
+        </>
+      )}
+    </div>
+  );
+}
+
 export function Trends({ state, nowMs }: { state: ViewsState; nowMs: number }) {
   const t = state.views.trends;
   const upd = t ? updatedLabel(t.generatedAt, nowMs) : { top: 'Updated', bottom: '—' };
@@ -125,6 +185,19 @@ export function Trends({ state, nowMs }: { state: ViewsState; nowMs: number }) {
             <Row key={r.resort} last={i === t.totals.length - 1} cells={[nameOf(r.resort), fmtInches(r.last7In), fmtInches(r.last30In), fmtInches(r.seasonIn)]} />
           ))}
         </div>
+        {t.trackingSince && (
+          <div style={{ marginTop: 10, fontSize: 12, lineHeight: 1.5, color: 'var(--umber)' }}>
+            Station totals count from {fmtDay(t.trackingSince)}, when tracking began, so they run below the full season.
+          </div>
+        )}
+        {(t.resortReports ?? []).length > 0 && (
+          <p style={{ fontSize: 14, lineHeight: 1.6, margin: '12px 0 0' }}>
+            {(t.resortReports ?? [])
+              .map((r) => `${nameOf(r.resort)} reports ${r.last7In === null ? '' : `${fmtInches(r.last7In)} in 7 days${r.seasonIn === null ? '' : ' and '}`}${r.seasonIn === null ? '' : `${fmtInches(r.seasonIn)} for the season`}${r.baseDepthIn === null ? '' : `, base ${fmtInches(r.baseDepthIn)}`}`)
+              .join('. ')}
+            .
+          </p>
+        )}
       </div>
 
       <div className="pad" style={{ paddingTop: 36 }}>
@@ -151,6 +224,7 @@ export function Trends({ state, nowMs }: { state: ViewsState; nowMs: number }) {
             : 'No days scored yet. Log your ski days in the journal and the forecast will learn how you rate them.'}
         </p>
       </div>
+      <MeasurementCheck />
       <Learned />
       <div className="foot">
         Totals use SNOTEL station readings near {(['vail', 'beaver-creek'] as ResortId[]).map(resortShort).join(' and ')}. Water is the snow water equivalent in the pack.

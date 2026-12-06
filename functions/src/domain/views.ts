@@ -5,6 +5,7 @@ import { DayForecast, ForecastContext, HourPoint, ResortOutlook, buildOutlook, d
 import { NowObs } from './observations';
 import { DayActuals, ObservedDetail, Scorecard } from './verify';
 import { ValleyDay, valleyDay, valleyDays } from './valley';
+import { ReferenceDoc, resortNewIn } from './reference';
 
 /**
  * View documents — the only things the front end reads. Each is a single Firestore doc so the site needs
@@ -196,7 +197,11 @@ export function buildEveningView(
 
 export interface TrendsView extends ViewMeta {
   /** Daily snowfall (liquid + inches at ratio) per resort from SNOTEL-based actuals, newest last. */
-  daily: { date: string; resort: string; liquidIn: number; inches: number }[];
+  daily: { date: string; resort: string; liquidIn: number; inches: number; /** what the resort reported that morning, if known */ resortIn: number | null }[];
+  /** First day we have station data for. Station totals only cover days from here on. */
+  trackingSince: string | null;
+  /** The resorts' own latest morning reports, for comparison with station totals (their totals go back further). */
+  resortReports: { resort: string; date: string; newIn: number | null; last7In: number | null; seasonIn: number | null; baseDepthIn: number | null }[];
   totals: { resort: string; last7In: number; last30In: number; seasonIn: number }[];
   /** Latest snowpack readings per station. */
   snowpack: { stationId: string; name: string; elevFt: number; depthIn: number | null; sweIn: number | null }[];
@@ -212,14 +217,24 @@ export function buildTrendsView(
   scorecard: Scorecard | null,
   meta: ViewMeta,
   todayDate: string,
+  reference: ReferenceDoc[] = [],
 ): TrendsView {
   const sorted = [...actualsDocs].sort((a, b) => a.date.localeCompare(b.date));
+  const refByDate = new Map(reference.map((r) => [r.date, r]));
   const daily: TrendsView['daily'] = [];
   for (const d of sorted) {
     if (!d.final) continue;
     for (const [resort, a] of Object.entries(d.byResort)) {
-      if (a.usable) daily.push({ date: d.date, resort, liquidIn: a.liquidIn, inches: a.inches });
+      if (!a.usable) continue;
+      const rep = refByDate.get(d.date)?.byResort[resort as ResortId];
+      daily.push({ date: d.date, resort, liquidIn: a.liquidIn, inches: a.inches, resortIn: rep ? resortNewIn(rep) : null });
     }
+  }
+  const resortReports: TrendsView['resortReports'] = [];
+  for (const r of RESORTS) {
+    const latest = [...reference].sort((a, b) => b.date.localeCompare(a.date)).find((d) => d.byResort[r.id]);
+    const x = latest?.byResort[r.id];
+    if (latest && x) resortReports.push({ resort: r.id, date: latest.date, newIn: resortNewIn(x), last7In: x.d7In, seasonIn: x.seasonIn, baseDepthIn: x.baseDepthIn });
   }
   const within = (date: string, days: number) => date > addDays(todayDate, -days);
   const totals = RESORTS.map((r) => {
@@ -230,6 +245,8 @@ export function buildTrendsView(
   return {
     ...meta,
     daily,
+    trackingSince: sorted.find((d) => d.final && Object.values(d.byResort).some((a) => a.usable))?.date ?? null,
+    resortReports,
     totals,
     snowpack: now.map((n) => ({ stationId: n.stationId, name: n.name, elevFt: n.elevFt, depthIn: n.depthIn, sweIn: n.sweIn })),
     depthHistory,
