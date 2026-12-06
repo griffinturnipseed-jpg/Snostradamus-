@@ -9,6 +9,8 @@ export interface JournalEntry {
   groomer: number | null;
   /** New snow the resort reported for that morning, inches. */
   resortReportedIn?: number | null;
+  /** Hindsight: was the morning worth skipping work for (or, if he stayed home, was it a Go anyway)? */
+  worth?: 'yes' | 'meh' | 'no' | null;
   tags: JournalTag[];
   notes: string;
   updatedAt: number;
@@ -21,6 +23,52 @@ export function readLocal(): JournalEntry[] {
     return JSON.parse(localStorage.getItem(LOCAL_KEY) ?? '[]') as JournalEntry[];
   } catch {
     return [];
+  }
+}
+
+export function replaceLocal(all: JournalEntry[]): void {
+  try {
+    localStorage.setItem(LOCAL_KEY, JSON.stringify(all));
+  } catch {
+    /* ignore */
+  }
+}
+
+const CALLS_KEY = 'snos.calls.v1';
+const DISMISS_KEY = 'snos.prompt.dismissed.v1';
+
+/** Remember what we called each morning so the app can ask how it went the next day. */
+export function rememberCall(date: string, verdict: 'go' | 'maybe' | 'wait'): void {
+  try {
+    const all = JSON.parse(localStorage.getItem(CALLS_KEY) ?? '{}') as Record<string, string>;
+    all[date] = verdict;
+    const keep = Object.fromEntries(Object.entries(all).sort(([a], [b]) => a.localeCompare(b)).slice(-30));
+    localStorage.setItem(CALLS_KEY, JSON.stringify(keep));
+  } catch {
+    /* ignore */
+  }
+}
+
+export function recalledCall(date: string): string | null {
+  try {
+    return (JSON.parse(localStorage.getItem(CALLS_KEY) ?? '{}') as Record<string, string>)[date] ?? null;
+  } catch {
+    return null;
+  }
+}
+
+export const dismissedPrompt = (): string | null => {
+  try {
+    return localStorage.getItem(DISMISS_KEY);
+  } catch {
+    return null;
+  }
+};
+export function dismissPrompt(date: string): void {
+  try {
+    localStorage.setItem(DISMISS_KEY, date);
+  } catch {
+    /* ignore */
   }
 }
 

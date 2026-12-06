@@ -98,7 +98,7 @@ export function useNow(): number {
 export type Route = 'today' | 'outlook' | 'journal' | 'trends';
 const ROUTES: Route[] = ['today', 'outlook', 'journal', 'trends'];
 const fromHash = (): Route => {
-  const h = window.location.hash.replace(/^#\/?/, '');
+  const h = window.location.hash.replace(/^#\/?/, '').split('?')[0] ?? '';
   return (ROUTES as string[]).includes(h) ? (h as Route) : 'today';
 };
 

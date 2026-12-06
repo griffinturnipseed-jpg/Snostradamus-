@@ -40,6 +40,12 @@ export interface DayForecast {
   };
   modelsUsed: number;
   flags: string[];
+  /** Snow-to-liquid ratio used for the inches shown. */
+  ratio?: number;
+  /** Forecast movement since about a day ago, display inches. */
+  trend?: { deltaIn: number; sinceHours: number; dir: 'up' | 'down' | 'steady' } | null;
+  /** Set when snow already measured this storm changed the rest of the forecast. */
+  nudge?: { soFarIn: number; modelSoFarIn: number; factor: number } | null;
 }
 
 export interface HourPoint {
@@ -192,4 +198,24 @@ export interface Views {
   evening: EveningView | null;
   outlook: OutlookView | null;
   trends: TrendsView | null;
+}
+
+/** config/calibration: what the journal has taught the forecast so far (public read). */
+export interface Calibration {
+  updatedAt: number;
+  powder: number;
+  groomer: number;
+  n: { powder: number; groomer: number };
+  byTag: Record<string, { n: number; meanPowderDiff: number | null; meanGroomerDiff: number | null }>;
+  entries?: { total: number; scored: number; minForOffsets: number };
+  verdicts?: Record<'go' | 'maybe' | 'wait', { n: number; yes: number; meh: number; no: number }>;
+  resortGap?: Record<string, { n: number; meanMeasuredIn: number; meanReportedIn: number; factor: number | null }>;
+}
+
+/** config/modelBias: per-model corrections learned from forecast-vs-station checks. */
+export interface ModelBias {
+  updatedAt: number;
+  factors: Record<string, number>;
+  models: Record<string, { n: number; rawRatio: number | null; factor: number }>;
+  minRows: number;
 }

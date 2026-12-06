@@ -24,22 +24,25 @@ describe('morning pull', () => {
     expect(res.viewsWritten.sort()).toEqual(['morning', 'outlook', 'trends']);
     expect(res.degraded).toEqual([]);
     expect(res.modelsOk).toHaveLength(6);
+    // Model bias is evaluated every morning; with no history yet it corrects nothing.
+    expect(await env.store.get('config', 'modelBias')).toMatchObject({ factors: {} });
 
     const mv = (await env.store.get<MorningView>('views', 'morning'))!;
     expect(mv.date).toBe('2026-11-26');
     const vail = mv.resorts.find((r) => r.resort === 'vail')!;
-    // SNOTEL's last hourly reading is 5:00 am; the storm began at 6 pm → 11 h × 1.5 mm = 16.5 mm = 0.65" → ~6.5" at 10:1.
+    // SNOTEL's last hourly reading is 5:00 am; the storm began at 6 pm → 11 h × 1.5 mm = 16.5 mm = 0.65".
+    // It fell in the teens, so the ratio is the cold-smoke ~16:1, not the flat 10:1 → ~10".
     expect(vail.overnight.usable).toBe(true);
     expect(vail.overnight.observedLiquidIn).toBeCloseTo(0.65, 1);
-    expect(vail.overnight.observedInches).toBeGreaterThan(6);
-    expect(vail.overnight.observedInches).toBeLessThan(7);
+    expect(vail.overnight.observedInches).toBeGreaterThan(9);
+    expect(vail.overnight.observedInches).toBeLessThan(12);
     expect(vail.overnight.partial).toBe(true); // 5:30 am — the 7 am window is still open
     expect(vail.today!.powder.stars).toBeGreaterThanOrEqual(4);
     expect(vail.today!.flags).toContain('observed-snow');
     expect(vail.timeline.length).toBeGreaterThan(5);
     // Tomorrow has no new snow — only the day-after leftovers — so clearly below today.
     expect(vail.tomorrow!.snow24.median).toBe(0);
-    expect(vail.tomorrow!.powder.stars).toBeLessThan(vail.today!.powder.stars - 1.5);
+    expect(vail.tomorrow!.powder.stars).toBeLessThan(vail.today!.powder.stars - 1); // yesterday's cold-smoke snow still skis well
     expect(mv.alerts.map((a) => a.event)).toContain('Winter Weather Advisory');
     expect(mv.afd?.text).toMatch(/AREA FORECAST/);
     // Eagle Valley life block rides along with the morning report and the outlook (no stars, no verdict).
@@ -209,7 +212,7 @@ describe('evening pull and the forecast-vs-actual loop', () => {
     expect(row.bias).toBeGreaterThan(0.25);
     expect(row.wetRatio).toBeGreaterThan(2);
     expect(row.falseAlarms).toBe(1); // forecast 0.51" ≥ 0.25" powder-day threshold, observed 0.2" < threshold
-    expect(sc.recent[0]!.observedInches).toBeCloseTo(2, 0);
+    expect(sc.recent[0]!.observedInches).toBeCloseTo(3.2, 0); // 0.2" liquid at the cold-storm ratio
   });
 
   it('trends view totals only final days', async () => {

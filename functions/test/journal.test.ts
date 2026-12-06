@@ -37,7 +37,7 @@ describe('firestore.rules stays in sync with the code', () => {
   });
   it('restricts journal access to the owner and the schema fields', () => {
     expect(rules).toMatch(/match \/journal\/\{id\}/);
-    expect(rules).toContain("hasOnly(['date', 'resort', 'skied', 'powder', 'groomer', 'resortReportedIn', 'tags', 'notes', 'updatedAt'])");
+    expect(rules).toContain("hasOnly(['date', 'resort', 'skied', 'powder', 'groomer', 'resortReportedIn', 'worth', 'tags', 'notes', 'updatedAt'])");
   });
 });
 
@@ -54,7 +54,7 @@ describe('calibration', () => {
     for (let i = 0; i < n; i++) {
       const id = `e${String(i).padStart(2, '0')}`;
       const date = `2026-12-${String(i + 1).padStart(2, '0')}`;
-      const entry: JournalEntry = { date, resort: 'vail', skied: true, powder: his, groomer: null, resortReportedIn: null, tags: ['wind_effect'], notes: '' };
+      const entry: JournalEntry = { date, resort: 'vail', skied: true, powder: his, groomer: null, resortReportedIn: null, worth: null, tags: ['wind_effect'], notes: '' };
       await store.set('journal', id, entry);
       await store.set('journalContext', id, { entryId: id, date, resort: 'vail', predicted: { powderStars: ours, groomerStars: 3, snowIn: 4, confidence: 0.8 }, observed: null, conditions: null, createdAt: 0 });
     }
@@ -83,12 +83,12 @@ describe('calibration', () => {
     const store = new MemoryStore();
     await store.set('viewsArchive', 'morning_2026-12-05', { resorts: [{ resort: 'vail', today: { powder: { stars: 4 }, groomer: { stars: 3 }, snow24: { median: 6 }, confidence: 0.9, conditions: { overnightLowF: 12, topGustMph: 20, topTempF: 8 } } }] } as unknown as MorningView);
     await store.set('actuals', '2026-12-05', { byResort: { vail: { usable: true, inches: 7.2, liquidIn: 0.72, observedRatio: 11 } } } as unknown as DayActuals);
-    const ctx = await buildJournalContext(store, 'x', { date: '2026-12-05', resort: 'vail', skied: true, powder: 5, groomer: null, resortReportedIn: 4, tags: [], notes: '' }, 99);
+    const ctx = await buildJournalContext(store, 'x', { date: '2026-12-05', resort: 'vail', skied: true, powder: 5, groomer: null, resortReportedIn: 4, worth: null, tags: [], notes: '' }, 99);
     expect(ctx.resortReportedIn).toBe(4);
     expect(ctx.predicted).toEqual({ powderStars: 4, groomerStars: 3, snowIn: 6, confidence: 0.9 });
     expect(ctx.observed).toEqual({ inches: 7.2, liquidIn: 0.72, ratio: 11 });
     // A day with no archive still produces a (null-prediction) context rather than failing.
-    const none = await buildJournalContext(store, 'y', { date: '2026-12-06', resort: 'vail', skied: true, powder: 3, groomer: null, resortReportedIn: null, tags: [], notes: '' }, 99);
+    const none = await buildJournalContext(store, 'y', { date: '2026-12-06', resort: 'vail', skied: true, powder: 3, groomer: null, resortReportedIn: null, worth: null, tags: [], notes: '' }, 99);
     expect(none.predicted).toBeNull();
   });
 });
@@ -105,5 +105,29 @@ describe('ratio suggestion', () => {
     expect(r.n).toBe(7);
     expect(r.suggested).toBe(20); // clamped to the upper bound
     expect(await store.get('config', 'app')).toBeNull(); // never auto-applied
+  });
+});
+
+describe('learning stats', () => {
+  it('groups hindsight answers by our verdict, and measures the station-vs-resort gap', async () => {
+    const store = new MemoryStore();
+    const mk = async (i: number, verdict: 'go' | 'maybe' | 'wait', worth: 'yes' | 'meh' | 'no' | null, measured: number, reported: number | null) => {
+      const id = `s${i}`;
+      const entry: JournalEntry = { date: `2026-12-${String(i + 1).padStart(2, '0')}`, resort: 'vail', skied: worth !== null, powder: 4, groomer: null, resortReportedIn: reported, worth, tags: [] , notes: '' };
+      await store.set('journal', id, entry);
+      await store.set('journalContext', id, { entryId: id, date: entry.date, resort: 'vail', predicted: { powderStars: 4, groomerStars: 3, snowIn: 4, confidence: 0.8, verdict }, observed: { inches: measured, liquidIn: measured / 10, ratio: null }, resortReportedIn: reported, worth, conditions: null, createdAt: 0 });
+    };
+    await mk(0, 'go', 'yes', 2, 4);
+    await mk(1, 'go', 'yes', 3, 5);
+    await mk(2, 'go', 'meh', 4, 6);
+    await mk(3, 'wait', 'no', 0, null);
+    await mk(4, 'maybe', null, 1, null);
+    const cal = await recalibrate(store, 1);
+    expect(cal.verdicts?.go).toEqual({ n: 3, yes: 2, meh: 1, no: 0 });
+    expect(cal.verdicts?.wait).toEqual({ n: 1, yes: 0, meh: 0, no: 1 });
+    expect(cal.verdicts?.maybe.n).toBe(0);
+    expect(cal.resortGap?.vail?.n).toBe(3);
+    expect(cal.resortGap?.vail?.factor).toBeCloseTo(15 / 9, 2);
+    expect(cal.entries?.total).toBe(5);
   });
 });

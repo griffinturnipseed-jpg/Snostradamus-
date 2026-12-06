@@ -134,10 +134,10 @@ export function computeDayActuals(stations: StationMap, date: string, now: numbe
   for (const s of STATIONS) {
     const st = stations.get(s.id);
     if (!st) continue;
-    const a = estimateActual(st, { start: w.new24.start, end: end24 }, { ratio });
+    const a = estimateActual(st, { start: w.new24.start, end: end24 }, { ratio, tempRatio: true });
     est24[s.id] = a;
     out.stations[s.id] = a;
-    liquid48[s.id] = estimateActual(st, { start: start48, end: end24 }, { ratio }).liquidIn;
+    liquid48[s.id] = estimateActual(st, { start: start48, end: end24 }, { ratio, tempRatio: true }).liquidIn;
   }
   for (const r of RESORTS) {
     const triplet = locationById(RATING_LOCATION[r.id].mid).station;

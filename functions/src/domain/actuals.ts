@@ -1,6 +1,7 @@
 import { SNOW } from '../config';
 import { HOUR_MS } from '../time';
 import { ActualSnow, Point, StationSeries, Window } from '../types';
+import { stormRatio } from './snowratio';
 
 /**
  * Observed snowfall from SNOTEL.
@@ -91,11 +92,13 @@ const round1 = (x: number) => Math.round(x * 10) / 10;
 
 export interface ActualOptions {
   ratio?: number;
+  /** Derive the display ratio from the station's own cold-hour temperatures instead of using `ratio` flat. */
+  tempRatio?: boolean;
 }
 
 /** Estimate observed snowfall for `w` at one station. */
 export function estimateActual(st: StationSeries, w: Window, opts: ActualOptions = {}): ActualSnow {
-  const ratio = opts.ratio ?? SNOW.defaultRatio;
+  const baseRatio = opts.ratio ?? SNOW.defaultRatio;
   const flags: string[] = [];
 
   const sweStart = valueAt(st.swe, w.start);
@@ -107,6 +110,8 @@ export function estimateActual(st: StationSeries, w: Window, opts: ActualOptions
   const temps = inWindow(st.temp, w).map((p) => p.v as number);
   const tMin = temps.length ? Math.min(...temps) : null;
   const tMax = temps.length ? Math.max(...temps) : null;
+  const coldTemps = temps.filter((t) => t <= SNOW.ptypeMaxF);
+  const ratio = opts.tempRatio && coldTemps.length ? stormRatio([coldTemps.reduce((a, b) => a + b, 0) / coldTemps.length], baseRatio) : baseRatio;
   let sweGross = grossIncrease(st.swe, st.temp, w, SNOW.sweDeadbandIn);
   const precGross = grossIncrease(st.prec, st.temp, w, 0);
   const depthGross = grossIncrease(st.depth, st.temp, w, SNOW.depthDeadbandIn, SNOW.depthSpikeIn);

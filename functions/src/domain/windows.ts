@@ -63,6 +63,8 @@ export interface WindowStats {
   cloudMeanPct: number | null;
   /** Model-native snowfall total, inches (reference only). */
   modelSnowIn: number;
+  /** Mean air temperature of the snow hours, weighted by precipitation (null if no snow). Drives the snow ratio. */
+  snowTempF: number | null;
 }
 
 const MM_PER_IN = 25.4;
@@ -82,14 +84,21 @@ export function windowStats(h: Hourly, w: Window, ptypeMaxF: number = SNOW.ptype
   let rainMm = 0;
   let modelCm = 0;
   let hours = 0;
+  let wTemp = 0;
+  let wPrecip = 0;
   for (const i of idx) {
     const p = h.precip[i];
     if (p === null || p === undefined) continue;
     hours++;
     const t = h.temp[i];
     // Unknown temperature: assume snow only if precip is light and nothing else says otherwise → treat as snow.
-    if (t === null || t === undefined || t <= ptypeMaxF) snowMm += p;
-    else rainMm += p;
+    if (t === null || t === undefined || t <= ptypeMaxF) {
+      snowMm += p;
+      if (typeof t === 'number' && p > 0) {
+        wTemp += t * p;
+        wPrecip += p;
+      }
+    } else rainMm += p;
     modelCm += h.snowfall[i] ?? 0;
   }
   const temps = nums(idx.map((i) => h.temp[i] ?? null));
@@ -108,5 +117,6 @@ export function windowStats(h: Hourly, w: Window, ptypeMaxF: number = SNOW.ptype
     gustMaxMph: gusts.length ? Math.max(...gusts) : null,
     cloudMeanPct: mean(clouds),
     modelSnowIn: modelCm / CM_PER_IN,
+    snowTempF: wPrecip > 0 ? wTemp / wPrecip : null,
   };
 }

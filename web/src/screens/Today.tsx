@@ -1,11 +1,15 @@
+import { useEffect, useState } from 'react';
 import { FiveDay } from '../components/FiveDay';
 import { Empty, GROOMER, Header, Illustration, Loading, Meter, POWDER, Stars } from '../components/parts';
 import {
   type Primary,
+  addDays,
+  denverNow,
   capFirst,
   detailLines,
   factorTone,
   fmtClockHour,
+  forecastNotes,
   fmtDateLong,
   fmtInches,
   fmtRange,
@@ -23,6 +27,7 @@ import {
   verdictName,
 } from '../lib/derive';
 import type { ViewsState } from '../lib/hooks';
+import { dismissPrompt, dismissedPrompt, readLocal, recalledCall, rememberCall } from '../lib/journalStore';
 import type { CommuteRisk, ValleyDay, WeatherAlert } from '../lib/types';
 
 const STATION: Record<string, string> = { vail: 'SNOTEL Vail Mountain', 'beaver-creek': 'SNOTEL McCoy Park' };
@@ -124,9 +129,46 @@ function Afd({ text, issued }: { text: string; issued: string }) {
   );
 }
 
+/** Asks how yesterday went when we called it Go or Watch and nothing is logged yet. */
+function YesterdayPrompt({ nowMs }: { nowMs: number }) {
+  const yesterday = addDays(denverNow(nowMs).date, -1);
+  const [hidden, setHidden] = useState(() => dismissedPrompt() === yesterday);
+  const verdict = recalledCall(yesterday);
+  if (hidden || (verdict !== 'go' && verdict !== 'maybe')) return null;
+  if (readLocal().some((e) => e.date === yesterday)) return null;
+  return (
+    <div className="panel between" style={{ margin: '20px 24px 0' }}>
+      <div>
+        <div className="label dark">How was yesterday?</div>
+        <div style={{ fontSize: 14, marginTop: 6, color: 'var(--umber2)' }}>We called it {verdict === 'go' ? 'a Go' : 'a Watch'}. Thirty seconds teaches it more.</div>
+      </div>
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 4, alignItems: 'flex-end' }}>
+        <a className="link" href="#/journal?d=yesterday">
+          Log it
+        </a>
+        <button
+          type="button"
+          className="link"
+          style={{ fontWeight: 500, color: 'var(--umber)' }}
+          onClick={() => {
+            dismissPrompt(yesterday);
+            setHidden(true);
+          }}
+        >
+          Not now
+        </button>
+      </div>
+    </div>
+  );
+}
+
 function Content({ p, nowMs, state }: { p: Primary; nowMs: number; state: ViewsState }) {
   const calls = resortCalls(p);
   const lead = leader(calls);
+  const leadVerdict = lead?.day?.verdict ?? null;
+  useEffect(() => {
+    if (leadVerdict) rememberCall(p.target, leadVerdict);
+  }, [p.target, leadVerdict]);
   const day = lead?.day ?? null;
   const next = nextShot(state.views.outlook, p.target);
   const valley = primaryValley(p);
@@ -146,6 +188,7 @@ function Content({ p, nowMs, state }: { p: Primary; nowMs: number; state: ViewsS
           This report is from {fmtDateLong(p.target)}. A fresh one is published at 5:30 AM, 12:45 PM and 6:45 PM.
         </div>
       )}
+      <YesterdayPrompt nowMs={nowMs} />
       <div className="pad label" style={{ paddingTop: 20 }}>
         {fmtDateLong(p.target)} &nbsp;·&nbsp; {kindName}
       </div>
@@ -195,6 +238,21 @@ function Content({ p, nowMs, state }: { p: Primary; nowMs: number; state: ViewsS
                     </div>
                   );
                 })}
+              </div>
+            </section>
+          )}
+          {forecastNotes(day).length > 0 && (
+            <section className="sec" aria-label="What changed">
+              <div className="label">What changed</div>
+              <div style={{ marginTop: 10 }}>
+                {forecastNotes(day).map((n) => (
+                  <div key={n.text} className="why">
+                    <div className={`mk ${n.tone}`} aria-hidden="true">
+                      {n.tone === 'plus' ? '+' : '−'}
+                    </div>
+                    <div>{n.text}.</div>
+                  </div>
+                ))}
               </div>
             </section>
           )}

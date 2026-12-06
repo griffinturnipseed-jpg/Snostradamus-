@@ -45,7 +45,8 @@ export async function recordLedger(
   pullId: string,
   pulledAt: number,
   dates: string[],
-): Promise<void> {
+): Promise<Record<string, LedgerDoc>> {
+  const docs: Record<string, LedgerDoc> = {};
   for (const date of dates) {
     const w = skiWindows(date);
     // Only genuine forecasts count: issued well before the window closes (later runs include analysis hours
@@ -63,7 +64,9 @@ export async function recordLedger(
     const doc = (await store.get<LedgerDoc>('ledger', date)) ?? { date, entries: {} };
     doc.entries[pullId] = { pullId, pulledAt, leadHours: Math.round((w.new24.end - pulledAt) / HOUR_MS), byResort };
     await store.set('ledger', date, doc);
+    docs[date] = doc;
   }
+  return docs;
 }
 
 // ---------------------------------------------------------------------------

@@ -3,6 +3,9 @@ import { daysBetween, dayLabel, denverInstant } from '../time';
 import { Hourly, StarRating, Verdict } from '../types';
 import { confidence, confidenceLabel, groomerRating, modelAgreement, powderRating, verdict, DayInputs } from './ratings';
 import { skiWindows, windowStats, WindowStats } from './windows';
+import { stormRatio } from './snowratio';
+import { PartialByDate, stormFactor } from './stormnudge';
+import { TrendsByDate } from './trend';
 
 /** All forecast series available for one pull: `series[locationId][modelId]`. */
 export type ForecastSet = Record<string, Record<string, Hourly>>;
@@ -68,6 +71,12 @@ export interface DayForecast {
   models: ModelDay[];
   modelsUsed: number;
   flags: string[];
+  /** Snow-to-liquid ratio used for this morning's inches (from storm temperature). */
+  ratio: number;
+  /** How the forecast moved since about a day ago (display inches); null when there's no earlier run to compare. */
+  trend: { deltaIn: number; sinceHours: number; dir: 'up' | 'down' | 'steady' } | null;
+  /** Set when snow already measured this storm changed the remaining forecast. Display inches. */
+  nudge: { soFarIn: number; modelSoFarIn: number; factor: number } | null;
 }
 
 export interface ForecastContext {
@@ -77,8 +86,14 @@ export interface ForecastContext {
   baseDepthByResort: Partial<Record<ResortId, number | null>>;
   ratio: number;
   calibration?: { powder: number; groomer: number };
+  /** Learned per-model multipliers on liquid snow (see modelbias.ts). Applied to ski-morning snow totals only. */
+  modelBias?: Record<string, number>;
   /** Observed (SNOTEL) liquid for ski mornings already underway/past; replaces the model value in ratings. */
-  observed?: Record<string, Partial<Record<ResortId, { liquid24In: number; liquid48In: number }>>>;
+  observed?: Record<string, Partial<Record<ResortId, { liquid24In: number; liquid48In: number; /** inches per liquid inch the station implies */ ratio?: number }>>>;
+  /** Station-measured snow so far for ski mornings whose window is open now (see stormnudge.ts). */
+  partial?: PartialByDate;
+  /** Forecast movement since ~24 h ago, from the ledger (see trend.ts). */
+  trends?: TrendsByDate;
 }
 
 /** Per-model stats for one window at one location. */
@@ -104,10 +119,11 @@ export function forecastDay(ctx: ForecastContext, resort: ResortId, date: string
   const top = new Map(perModel(ctx.set, loc.top, w.morning.start, w.morning.end).map((x) => [x.model, x.ws]));
   const base = new Map(perModel(ctx.set, loc.base, w.morning.start, w.morning.end).map((x) => [x.model, x.ws]));
 
-  const liquids = midModels.map((m) => m.ws.snowLiquidIn);
-  const snow24Liquid = median(liquids) ?? 0;
-  const snow48Liquid = median([...m48.values()].map((s) => s.snowLiquidIn)) ?? snow24Liquid;
-  const duringLiquid = median([...mDuring.values()].map((s) => s.snowLiquidIn)) ?? 0;
+  const bias = (model: string) => ctx.modelBias?.[model] ?? 1;
+  let liquids = midModels.map((m) => m.ws.snowLiquidIn * bias(m.model));
+  let snow24Liquid = median(liquids) ?? 0;
+  let snow48Liquid = median([...m48.entries()].map(([model, s]) => s.snowLiquidIn * bias(model))) ?? snow24Liquid;
+  const duringLiquid = median([...mDuring.entries()].map(([model, s]) => s.snowLiquidIn * bias(model))) ?? 0;
   const rain = median(midModels.map((m) => m.ws.rainLiquidIn)) ?? 0;
   const overnightMin = median([...mOver.values()].map((s) => s.tempMinF).filter((x): x is number => x !== null));
   const stormMax = median(midModels.map((m) => m.ws.tempMaxF).filter((x): x is number => x !== null));
@@ -127,15 +143,39 @@ export function forecastDay(ctx: ForecastContext, resort: ResortId, date: string
     if (typeof v === 'number') fzls.push(v);
   }
 
-  const ratio = ctx.ratio;
+  const baseRatio = ctx.ratio;
+  const ratio24 = stormRatio(midModels.map((m) => m.ws.snowTempF), baseRatio);
+  const ratio48 = stormRatio([...m48.values()].map((s) => s.snowTempF), baseRatio);
+  const ratioDuring = stormRatio([...mDuring.values()].map((s) => s.snowTempF), baseRatio);
+
   const obs = ctx.observed?.[date]?.[resort];
+
+  // Storm in progress: the station already measured part of this window. Scale only the snow still to come.
+  let nudge: DayForecast['nudge'] = null;
+  const part = obs ? undefined : ctx.partial?.[date]?.[resort];
+  if (part) {
+    const soFar = midModels.map((m) => windowStats(m.h, { start: w.new24.start, end: part.until }).snowLiquidIn * bias(m.model));
+    const modeled = median(soFar) ?? 0;
+    const f = stormFactor(part.liquidIn, modeled);
+    if (f !== null) {
+      const before = snow24Liquid;
+      liquids = liquids.map((l, i) => part.liquidIn + Math.max(0, l - soFar[i]!) * f);
+      snow24Liquid = median(liquids) ?? 0;
+      snow48Liquid = Math.max(snow24Liquid, snow48Liquid + (snow24Liquid - before));
+      if (Math.abs(f - 1) >= 0.1) nudge = { soFarIn: r1(part.liquidIn * ratio24), modelSoFarIn: r1(modeled * ratio24), factor: f };
+    }
+  }
+
+  const obsRatio = obs?.ratio !== undefined && Number.isFinite(obs.ratio) && obs.ratio > 0 ? obs.ratio : null;
+  const r24 = obsRatio ?? ratio24;
   const useLiquid24 = obs ? obs.liquid24In : snow24Liquid;
   const useLiquid48 = obs ? Math.max(obs.liquid48In, obs.liquid24In) : snow48Liquid;
-  const snow24In = useLiquid24 * ratio;
+  const snow24In = useLiquid24 * r24;
+  const perModelIn = midModels.map((m, i) => liquids[i]! * stormRatio([m.ws.snowTempF], baseRatio));
   const di: DayInputs = {
     snow24In,
-    snow48In: useLiquid48 * ratio,
-    duringIn: duringLiquid * ratio,
+    snow48In: useLiquid48 * (obsRatio ?? ratio48),
+    duringIn: duringLiquid * ratioDuring,
     overnightMinF: overnightMin,
     stormMaxF: stormMax,
     rainIn: rain,
@@ -159,6 +199,7 @@ export function forecastDay(ctx: ForecastContext, resort: ResortId, date: string
   if (agreement < 0.5 && snow24Liquid >= 0.1) flags.push('models-disagree');
   if (rain > 0.04) flags.push('rain-risk');
   if (obs) flags.push('observed-snow');
+  if (nudge) flags.push('storm-adjusted');
 
   return {
     date,
@@ -173,11 +214,11 @@ export function forecastDay(ctx: ForecastContext, resort: ResortId, date: string
     confidenceLabel: confidenceLabel(conf),
     snow24: {
       median: r1(snow24In),
-      low: obs ? r1(snow24In) : r1(Math.min(...liquids) * ratio),
-      high: obs ? r1(snow24In) : r1(Math.max(...liquids) * ratio),
+      low: obs ? r1(snow24In) : r1(Math.min(snow24In, ...perModelIn)),
+      high: obs ? r1(snow24In) : r1(Math.max(snow24In, ...perModelIn)),
     },
-    snow48In: r1(useLiquid48 * ratio),
-    duringIn: r1(duringLiquid * ratio),
+    snow48In: r1(useLiquid48 * (obsRatio ?? ratio48)),
+    duringIn: r1(duringLiquid * ratioDuring),
     liquid24In: r2(useLiquid24),
     conditions: {
       overnightLowF: overnightMin === null ? null : Math.round(overnightMin),
@@ -192,11 +233,22 @@ export function forecastDay(ctx: ForecastContext, resort: ResortId, date: string
     models: midModels.map((m) => ({
       model: m.model,
       snow24LiquidIn: r2(m.ws.snowLiquidIn),
-      snow24In: r1(m.ws.snowLiquidIn * ratio),
+      snow24In: r1(m.ws.snowLiquidIn * stormRatio([m.ws.snowTempF], baseRatio)),
     })),
     modelsUsed: midModels.length,
     flags,
+    ratio: r1(r24),
+    trend: trendFor(ctx, date, resort, r24),
+    nudge,
   };
+}
+
+/** Forecast movement since ~24 h ago, in display inches. Under an inch is "steady". */
+function trendFor(ctx: ForecastContext, date: string, resort: ResortId, ratio: number): DayForecast['trend'] {
+  const t = ctx.trends?.[date]?.[resort];
+  if (!t) return null;
+  const deltaIn = r1(t.deltaLiquidIn * ratio);
+  return { deltaIn, sinceHours: t.sinceHours, dir: deltaIn >= 1 ? 'up' : deltaIn <= -1 ? 'down' : 'steady' };
 }
 
 export interface ResortOutlook {
@@ -258,6 +310,7 @@ export function dayTimeline(ctx: ForecastContext, resort: ResortId, date: string
       return tt === null || tt === undefined || tt <= SNOW.ptypeMaxF ? p : 0;
     });
     const rd = (x: number | null) => (x === null ? null : Math.round(x));
+    const hourRatio = stormRatio([pick(loc.mid, (h, i) => h.temp[i] ?? null)], ctx.ratio);
     out.push({
       hour: hr,
       tempTopF: rd(pick(loc.top, (h, i) => h.temp[i] ?? null)),
@@ -266,7 +319,7 @@ export function dayTimeline(ctx: ForecastContext, resort: ResortId, date: string
       feelsTopF: rd(pick(loc.top, (h, i) => h.feels[i] ?? null)),
       windTopMph: rd(pick(loc.top, (h, i) => h.wind[i] ?? null)),
       gustTopMph: rd(pick(loc.top, (h, i) => h.gust[i] ?? null)),
-      snowIn: r1(((snowMm ?? 0) / 25.4) * ctx.ratio),
+      snowIn: r1(((snowMm ?? 0) / 25.4) * hourRatio),
     });
   }
   return out;

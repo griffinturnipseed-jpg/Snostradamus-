@@ -189,6 +189,34 @@ export function leadByDate(o: OutlookView): OutlookRow[] {
   });
 }
 
+/** Short "▲ 3″" tag for a forecast that moved by an inch or more since yesterday, else null. */
+export function trendTag(d: DayForecast): string | null {
+  const t = d.trend;
+  if (!t || t.dir === 'steady') return null;
+  return `${t.dir === 'up' ? '▲' : '▼'} ${fmtInches(Math.abs(t.deltaIn))}`;
+}
+
+/** Plain-language notes on what changed or was adjusted in this call. */
+export function forecastNotes(d: DayForecast): { text: string; tone: 'plus' | 'minus' }[] {
+  const out: { text: string; tone: 'plus' | 'minus' }[] = [];
+  const t = d.trend;
+  if (t && t.dir !== 'steady') {
+    const since = t.sinceHours >= 20 && t.sinceHours <= 28 ? 'since yesterday' : `in the last ${t.sinceHours} hours`;
+    out.push({ text: `Forecast ${t.dir === 'up' ? 'up' : 'down'} ${fmtInches(Math.abs(t.deltaIn))} ${since}`, tone: t.dir === 'up' ? 'plus' : 'minus' });
+  }
+  const n = d.nudge;
+  if (n) {
+    out.push({
+      text: `${fmtInches(n.soFarIn)} has already fallen versus ${fmtInches(n.modelSoFarIn)} forecast, so the rest of the storm is ${n.factor > 1 ? 'raised' : 'trimmed'} ${Math.round(Math.abs(n.factor - 1) * 100)}%`,
+      tone: n.factor > 1 ? 'plus' : 'minus',
+    });
+  }
+  if (d.ratio !== undefined && d.snow24.median >= 1 && (d.ratio >= 14 || d.ratio <= 8)) {
+    out.push({ text: d.ratio >= 14 ? `Light, dry snow (about ${Math.round(d.ratio)}:1), so inches pile up fast` : `Heavy, wet snow (about ${Math.round(d.ratio)}:1), so inches come slowly`, tone: d.ratio >= 14 ? 'plus' : 'minus' });
+  }
+  return out;
+}
+
 const FLAG_TEXT: Record<string, string> = {
   'depth-assisted': 'Light snow: counted from depth gain, confirmed by the water gauges',
   'low-coverage': 'Station data had gaps',
@@ -219,6 +247,12 @@ export const JOURNAL_TAGS = [
   'chalky', 'slush', 'tracked_out', 'flat_light', 'bluebird', 'storming', 'thin_cover', 'lift_holds',
 ] as const;
 export type JournalTag = (typeof JOURNAL_TAGS)[number];
+
+export const JOURNAL_TAG_LABELS: Record<string, string> = {
+  blower_pow: 'Blower pow', heavy_pow: 'Heavy pow', wind_effect: 'Wind effect', wind_buff: 'Wind buff', persistent_crust: 'Persistent crust',
+  breakable_crust: 'Breakable crust', ice: 'Ice', corduroy: 'Corduroy', chalky: 'Chalky', slush: 'Slush', tracked_out: 'Tracked out',
+  flat_light: 'Flat light', bluebird: 'Bluebird', storming: 'Storming', thin_cover: 'Thin cover', lift_holds: 'Lift holds',
+};
 
 /** What the app predicted for a resort's morning, to show beside the journal rating. */
 export function predictedFor(v: Views, date: string, resort: ResortId): DayForecast | null {

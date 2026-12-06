@@ -3,7 +3,7 @@ import { GROOMER, Header, POWDER } from '../components/parts';
 import { addDays, denverNow, fmtDateLong, fmtInches, fmtStars, JOURNAL_TAGS, predictedFor } from '../lib/derive';
 import type { JournalTag } from '../lib/derive';
 import type { ViewsState } from '../lib/hooks';
-import { describeAuthError, loadRemote, readLocal, saveLocal, saveRemote, signIn, signOutUser, syncConfigured, watchUser } from '../lib/journalStore';
+import { describeAuthError, loadRemote, readLocal, replaceLocal, saveLocal, saveRemote, signIn, signOutUser, syncConfigured, watchUser } from '../lib/journalStore';
 import type { JournalEntry } from '../lib/journalStore';
 
 const TAGS: Record<JournalTag, [string, string]> = {
@@ -45,13 +45,16 @@ function StarPicker({ name, value, cls, onPick }: { name: string; value: number 
 
 export function Journal({ state, nowMs }: { state: ViewsState; nowMs: number }) {
   const today = denverNow(nowMs).date;
-  const [date, setDate] = useState(today);
+  const wantsYesterday = typeof window !== 'undefined' && /[?&]d=yesterday/.test(window.location.hash);
+  const [date, setDate] = useState(wantsYesterday ? addDays(today, -1) : today);
   const [resort, setResort] = useState<Resort>('vail');
   const [powder, setPowder] = useState<number | null>(null);
   const [groomer, setGroomer] = useState<number | null>(null);
   const [tags, setTags] = useState<JournalTag[]>([]);
   const [notes, setNotes] = useState('');
   const [reported, setReported] = useState('');
+  const [skied, setSkied] = useState(true);
+  const [worth, setWorth] = useState<'yes' | 'meh' | 'no' | null>(null);
   const [entries, setEntries] = useState<JournalEntry[]>(() => readLocal());
   const [email, setEmail] = useState<string | null>(null);
   const [status, setStatus] = useState<'idle' | 'saving' | 'saved' | 'local' | 'error'>('idle');
@@ -77,7 +80,9 @@ export function Journal({ state, nowMs }: { state: ViewsState; nowMs: number }) 
           const cur = merged.get(k);
           if (!cur || e.updatedAt >= cur.updatedAt) merged.set(k, e);
         }
-        setEntries([...merged.values()].sort((a, b) => a.date.localeCompare(b.date)));
+        const all = [...merged.values()].sort((a, b) => a.date.localeCompare(b.date));
+        replaceLocal(all);
+        setEntries(all);
       })
       .catch(() => {});
   }, [email]);
@@ -91,6 +96,8 @@ export function Journal({ state, nowMs }: { state: ViewsState; nowMs: number }) 
     setTags(existing?.tags ?? []);
     setNotes(existing?.notes ?? '');
     setReported(existing?.resortReportedIn != null ? String(existing.resortReportedIn) : '');
+    setSkied(existing?.skied ?? true);
+    setWorth(existing?.worth ?? null);
     setStatus('idle');
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [date, resort]);
@@ -115,7 +122,18 @@ export function Journal({ state, nowMs }: { state: ViewsState; nowMs: number }) 
 
   async function save() {
     const rep = reported.trim() === '' ? null : Math.min(60, Math.max(0, Number(reported)));
-    const entry: JournalEntry = { date, resort, skied: true, powder, groomer, resortReportedIn: rep !== null && Number.isFinite(rep) ? rep : null, tags, notes: notes.slice(0, 1000), updatedAt: Date.now() };
+    const entry: JournalEntry = {
+      date,
+      resort,
+      skied,
+      powder: skied ? powder : null,
+      groomer: skied ? groomer : null,
+      resortReportedIn: rep !== null && Number.isFinite(rep) ? rep : null,
+      worth,
+      tags: skied ? tags : [],
+      notes: notes.slice(0, 1000),
+      updatedAt: Date.now(),
+    };
     setEntries(saveLocal(entry));
     if (!email) {
       setStatus('local');
@@ -130,7 +148,7 @@ export function Journal({ state, nowMs }: { state: ViewsState; nowMs: number }) 
     }
   }
 
-  const canSave = powder !== null || groomer !== null || reported.trim() !== '' || tags.length > 0 || notes.trim().length > 0;
+  const canSave = worth !== null || powder !== null || groomer !== null || reported.trim() !== '' || tags.length > 0 || notes.trim().length > 0;
   const days: [string, string][] = [
     [today, 'Today'],
     [addDays(today, -1), 'Yesterday'],
@@ -167,6 +185,36 @@ export function Journal({ state, nowMs }: { state: ViewsState; nowMs: number }) 
           ))}
         </div>
 
+        <div className="label" style={{ marginTop: 24 }}>
+          Did you ski?
+        </div>
+        <div className="seg" style={{ gridTemplateColumns: '1fr 1fr' }} role="group" aria-label="Did you ski?">
+          {([true, false] as const).map((v) => (
+            <button key={String(v)} type="button" className={skied === v ? 'on' : ''} aria-pressed={skied === v} onClick={() => (setSkied(v), touch())}>
+              {v ? 'Yes' : 'No'}
+            </button>
+          ))}
+        </div>
+
+        <div className="label" style={{ marginTop: 28 }}>
+          {skied ? 'Worth skipping work for?' : 'Was it a Go morning anyway?'}
+        </div>
+        <div className="seg" style={{ gridTemplateColumns: '1fr 1fr 1fr' }} role="group" aria-label="Hindsight verdict">
+          {(
+            [
+              ['yes', skied ? 'Worth it' : 'Missed out'],
+              ['meh', 'Meh'],
+              ['no', skied ? 'Not worth it' : 'Right call'],
+            ] as const
+          ).map(([v, label]) => (
+            <button key={v} type="button" className={worth === v ? 'on' : ''} aria-pressed={worth === v} onClick={() => (setWorth(worth === v ? null : v), touch())}>
+              {label}
+            </button>
+          ))}
+        </div>
+
+        {skied && (
+          <>
         <div className="label" style={{ marginTop: 28, color: POWDER }}>
           Powder
         </div>
@@ -175,6 +223,9 @@ export function Journal({ state, nowMs }: { state: ViewsState; nowMs: number }) 
           Groomer
         </div>
         <StarPicker name="Groomer" value={groomer} cls="g" onPick={(n) => (setGroomer(n), touch())} />
+
+          </>
+        )}
 
         <div className="label" style={{ marginTop: 28 }}>
           Resort reported (optional)
@@ -189,19 +240,23 @@ export function Journal({ state, nowMs }: { state: ViewsState; nowMs: number }) 
           onChange={(e) => (setReported(e.target.value.replace(/[^0-9.]/g, '').slice(0, 4)), touch())}
         />
 
-        <div className="label" style={{ marginTop: 28 }}>
-          What it was like
-        </div>
-        <div className="tags">
-          {JOURNAL_TAGS.map((t) => (
-            <button key={t} type="button" className={`tag${tags.includes(t) ? ' on' : ''}`} aria-pressed={tags.includes(t)} onClick={() => toggle(t)}>
-              <svg aria-hidden="true" width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
-                <path d={TAGS[t][1]} />
-              </svg>
-              <span>{TAGS[t][0]}</span>
-            </button>
-          ))}
-        </div>
+        {skied && (
+          <>
+            <div className="label" style={{ marginTop: 28 }}>
+              What it was like
+            </div>
+            <div className="tags">
+              {JOURNAL_TAGS.map((t) => (
+                <button key={t} type="button" className={`tag${tags.includes(t) ? ' on' : ''}`} aria-pressed={tags.includes(t)} onClick={() => toggle(t)}>
+                  <svg aria-hidden="true" width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+                    <path d={TAGS[t][1]} />
+                  </svg>
+                  <span>{TAGS[t][0]}</span>
+                </button>
+              ))}
+            </div>
+          </>
+        )}
 
         <div className="label" style={{ marginTop: 28 }}>
           Notes

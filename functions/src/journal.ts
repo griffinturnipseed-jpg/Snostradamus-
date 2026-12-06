@@ -26,6 +26,11 @@ export const JournalEntrySchema = z.object({
   groomer: halfStar.nullable().default(null),
   /** New snow the resort itself reported for that morning, inches (his ground truth for calibrating our measurement). */
   resortReportedIn: z.number().min(0).max(60).nullable().default(null),
+  /**
+   * Hindsight verdict on the morning. If he skied: was skipping work worth it? If he didn't: was it a Go-worthy
+   * morning anyway (he missed out)? Same scale either way, so it trains the Go/Watch/Wait calls directly.
+   */
+  worth: z.enum(['yes', 'meh', 'no']).nullable().default(null),
   tags: z.array(z.enum(JOURNAL_TAGS)).max(JOURNAL_TAGS.length).default([]),
   notes: z.string().max(1000).default(''),
 });
@@ -36,11 +41,12 @@ export interface JournalContext {
   date: string;
   resort: string;
   /** Our call for that morning (from the archived morning report). */
-  predicted: { powderStars: number; groomerStars: number; snowIn: number; confidence: number } | null;
+  predicted: { powderStars: number; groomerStars: number; snowIn: number; confidence: number; verdict?: 'go' | 'maybe' | 'wait' } | null;
   /** SNOTEL-measured new snow for that morning's 24 h window. */
   observed: { inches: number; liquidIn: number; ratio: number | null } | null;
   /** What the resort reported (typed in by him), to compare with `observed`. */
   resortReportedIn: number | null;
+  worth: 'yes' | 'meh' | 'no' | null;
   /** Conditions snapshot for tag analysis. */
   conditions: { overnightLowF: number | null; topGustMph: number | null; topTempF: number | null } | null;
   createdAt: number;
@@ -56,9 +62,10 @@ export async function buildJournalContext(store: Store, entryId: string, entry: 
     entryId,
     date: entry.date,
     resort: entry.resort,
-    predicted: t ? { powderStars: t.powder.stars, groomerStars: t.groomer.stars, snowIn: t.snow24.median, confidence: t.confidence } : null,
+    predicted: t ? { powderStars: t.powder.stars, groomerStars: t.groomer.stars, snowIn: t.snow24.median, confidence: t.confidence, verdict: t.verdict } : null,
     observed: act?.usable ? { inches: act.inches, liquidIn: act.liquidIn, ratio: act.observedRatio } : null,
     resortReportedIn: entry.resortReportedIn,
+    worth: entry.worth,
     conditions: t ? { overnightLowF: t.conditions.overnightLowF, topGustMph: t.conditions.topGustMph, topTempF: t.conditions.topTempF } : null,
     createdAt: now,
   };
@@ -72,6 +79,12 @@ export interface Calibration {
   n: { powder: number; groomer: number };
   /** Mean (his − ours) per tag, for insight only. */
   byTag: Record<string, { n: number; meanPowderDiff: number | null; meanGroomerDiff: number | null }>;
+  /** Entries seen / usable for star calibration (progress toward MIN_N). */
+  entries?: { total: number; scored: number; minForOffsets: number };
+  /** Hindsight "worth it" answers grouped by what we called that morning. Insight only, never auto-applied. */
+  verdicts?: Record<'go' | 'maybe' | 'wait', { n: number; yes: number; meh: number; no: number }>;
+  /** Station-measured vs resort-reported new snow, per resort. `factor` = reported / measured once n ≥ 3. */
+  resortGap?: Record<string, { n: number; meanMeasuredIn: number; meanReportedIn: number; factor: number | null }>;
 }
 
 const MIN_N = 8;
@@ -92,9 +105,26 @@ export async function recalibrate(store: Store, now: number): Promise<Calibratio
   const powderDiffs: number[] = [];
   const groomerDiffs: number[] = [];
   const byTag: Calibration['byTag'] = {};
+  const verdicts: NonNullable<Calibration['verdicts']> = { go: { n: 0, yes: 0, meh: 0, no: 0 }, maybe: { n: 0, yes: 0, meh: 0, no: 0 }, wait: { n: 0, yes: 0, meh: 0, no: 0 } };
+  const gap: Record<string, { n: number; measured: number; reported: number }> = {};
+  let total = 0;
   const acc: Record<string, { n: number; p: number[]; g: number[] }> = {};
   for (const { id, data } of [...entries].sort((a, b) => (a.data.date + a.id).localeCompare(b.data.date + b.id))) {
     const c = ctxs.get(id);
+    if (data.resort !== 'other') total++;
+    if (c && data.resort !== 'other') {
+      if (c.predicted?.verdict && data.worth) {
+        const v = verdicts[c.predicted.verdict];
+        v.n++;
+        v[data.worth]++;
+      }
+      if (data.resortReportedIn !== null && data.resortReportedIn !== undefined && c.observed) {
+        const g = (gap[data.resort] ??= { n: 0, measured: 0, reported: 0 });
+        g.n++;
+        g.measured += c.observed.inches;
+        g.reported += data.resortReportedIn;
+      }
+    }
     if (!c?.predicted || !data.skied || data.resort === 'other') continue;
     const pd = data.powder === null ? null : data.powder - c.predicted.powderStars;
     const gd = data.groomer === null ? null : data.groomer - c.predicted.groomerStars;
@@ -115,6 +145,19 @@ export async function recalibrate(store: Store, now: number): Promise<Calibratio
     groomer: offsetFromDiffs(groomerDiffs),
     n: { powder: powderDiffs.length, groomer: groomerDiffs.length },
     byTag,
+    entries: { total, scored: Math.max(powderDiffs.length, groomerDiffs.length), minForOffsets: MIN_N },
+    verdicts,
+    resortGap: Object.fromEntries(
+      Object.entries(gap).map(([r, g]) => [
+        r,
+        {
+          n: g.n,
+          meanMeasuredIn: Math.round((g.measured / g.n) * 10) / 10,
+          meanReportedIn: Math.round((g.reported / g.n) * 10) / 10,
+          factor: g.n >= 3 && g.measured >= 1 ? Math.round(Math.max(0.5, Math.min(3, g.reported / g.measured)) * 100) / 100 : null,
+        },
+      ]),
+    ),
   };
   await store.set('config', 'calibration', cal);
   return cal;

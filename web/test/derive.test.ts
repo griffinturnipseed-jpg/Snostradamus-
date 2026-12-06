@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { addDays, denverNow, dowShort, factorTone, fmtDateLong, fmtInches, fmtRange, heroLine, leader, nextShot, pickPrimary, resortCalls, updatedLabel, verdictName } from '../src/lib/derive';
+import { addDays, denverNow, dowShort, factorTone, fmtDateLong, fmtInches, fmtRange, forecastNotes, heroLine, leader, nextShot, pickPrimary, resortCalls, trendTag, updatedLabel, verdictName } from '../src/lib/derive';
 import { decodeFields } from '../src/lib/firestore';
 import type { DayForecast, EveningView, MorningView, OutlookView, Views } from '../src/lib/types';
 
@@ -139,5 +139,32 @@ describe('Firestore REST decoding', () => {
       nested: { mapValue: { fields: { a: { doubleValue: 4.5 } } } },
     });
     expect(out).toEqual({ date: '2026-11-29', generatedAt: 1795000000000, conf: 0.72, ok: true, none: null, list: [1, 'x'], empty: [], nested: { a: 4.5 } });
+  });
+});
+
+describe('forecast notes', () => {
+  it('tags only forecasts that moved by an inch or more', () => {
+    expect(trendTag(day({ trend: { deltaIn: 3.4, sinceHours: 24, dir: 'up' } }))).toBe('▲ 3.4″');
+    expect(trendTag(day({ trend: { deltaIn: -2, sinceHours: 24, dir: 'down' } }))).toBe('▼ 2″');
+    expect(trendTag(day({ trend: { deltaIn: 0.4, sinceHours: 24, dir: 'steady' } }))).toBeNull();
+    expect(trendTag(day())).toBeNull();
+  });
+
+  it('explains movement, storm adjustments and unusual snow density in plain words', () => {
+    const notes = forecastNotes(
+      day({
+        ratio: 16,
+        trend: { deltaIn: 3, sinceHours: 23, dir: 'up' },
+        nudge: { soFarIn: 4, modelSoFarIn: 2.5, factor: 1.3 },
+      }),
+    );
+    expect(notes.map((n) => n.text)).toEqual([
+      'Forecast up 3″ since yesterday',
+      '4″ has already fallen versus 2.5″ forecast, so the rest of the storm is raised 30%',
+      'Light, dry snow (about 16:1), so inches pile up fast',
+    ]);
+    expect(notes.every((n) => n.tone === 'plus')).toBe(true);
+    expect(forecastNotes(day({ ratio: 7, trend: { deltaIn: -2, sinceHours: 12, dir: 'down' } })).map((n) => n.text)).toEqual(['Forecast down 2″ in the last 12 hours', 'Heavy, wet snow (about 7:1), so inches come slowly']);
+    expect(forecastNotes(day({ ratio: 11 }))).toEqual([]);
   });
 });

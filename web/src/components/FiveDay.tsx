@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { dayNum, dowShort, fmtInches, fmtRange, type ResortCall, verdictName } from '../lib/derive';
+import { dayNum, dowShort, fmtInches, fmtRange, trendTag, type ResortCall, verdictName } from '../lib/derive';
 import type { DayForecast, OutlookView, ResortId } from '../lib/types';
 import { Chip, GROOMER, POWDER, Stars } from './parts';
 
@@ -75,6 +75,11 @@ export function FiveDay({ calls, outlook, target, when }: { calls: ResortCall[];
               <Chip verdict={r.day.verdict} />
               <div className="num" style={{ fontSize: 15, fontWeight: 600, marginTop: 8 }}>
                 {r.snow}
+                {trendTag(r.day) && (
+                  <span style={{ fontSize: 11, fontWeight: 500, color: 'var(--umber)', marginLeft: 6 }} title="Change in the forecast since yesterday">
+                    {trendTag(r.day)}
+                  </span>
+                )}
               </div>
               <div className="num" style={{ fontSize: 12, color: 'var(--umber)', marginTop: 2 }}>
                 {r.day.conditions.topTempF !== null ? `${Math.round(r.day.conditions.topTempF)}°` : '—'}
@@ -85,7 +90,7 @@ export function FiveDay({ calls, outlook, target, when }: { calls: ResortCall[];
         ))}
       </div>
       <div style={{ marginTop: 14, fontSize: 12, lineHeight: 1.5, color: 'var(--umber)' }}>
-        Red is powder, blue is groomer. Snow is the forecast for the morning; temperature and wind are at the summit.
+        Red is powder, blue is groomer. Snow is the forecast for the morning; temperature and wind are at the summit. ▲ ▼ show how the forecast moved since yesterday.
       </div>
     </section>
   );

@@ -12,6 +12,9 @@ import { StationMap, baseDepthByResort, computeDayActuals, loadStations, nowObse
 import { DayActuals, Scorecard, VerificationDoc, buildScorecard, recordLedger, verifyDate } from './domain/verify';
 import { MorningView, ViewMeta, buildEveningView, buildMorningView, buildOutlookView, buildTrendsView, depthHistoryFromStations } from './domain/views';
 import { Calibration, recalibrate, updateRatioSuggestion } from './journal';
+import { ModelBias, updateModelBias } from './domain/modelbias';
+import { partialObservations } from './domain/stormnudge';
+import { ledgerTrends } from './domain/trend';
 
 export interface PullDeps {
   store: Store;
@@ -173,6 +176,7 @@ export async function runPull(kind: PullKind, deps: PullDeps): Promise<PullResul
     scorecard = await store.get<Scorecard>('scorecard', season);
   }
   if (kind === 'morning') await updateRatioSuggestion(store, now);
+  const modelBias = kind === 'morning' || touchedVerification.length ? await updateModelBias(store, now) : await store.get<ModelBias>('config', 'modelBias');
 
   // ---- 5. Contexts ------------------------------------------------------------------------------------------
   const appCfg = await store.get<{ ratio?: number }>('config', 'app');
@@ -189,14 +193,20 @@ export async function runPull(kind: PullKind, deps: PullDeps): Promise<PullResul
   for (const [date, a] of Object.entries(actualsByDate)) {
     for (const r of RESORTS) {
       const x = a.byResort[r.id];
-      if (x?.usable) (observed[date] ??= {})[r.id] = { liquid24In: x.liquidIn, liquid48In: x.liquid48In };
+      if (x?.usable) (observed[date] ??= {})[r.id] = { liquid24In: x.liquidIn, liquid48In: x.liquid48In, ratio: x.liquidIn > 0 ? x.inches / x.liquidIn : undefined };
     }
   }
-  const ctx: ForecastContext = { ...base, observed };
-
-  // Ledger (pure forecasts, never contaminated by observations).
+  // Ledger (pure forecasts, never contaminated by observations or corrections).
   const dates = Array.from({ length: OUTLOOK_DAYS + 1 }, (_, i) => addDays(today, i));
-  await recordLedger(store, base, pullId, now, dates);
+  const ledgerDocs = await recordLedger(store, base, pullId, now, dates);
+
+  // Corrections apply to what we show; `base` stays pure so learning can't feed on itself.
+  const partial: NonNullable<ForecastContext['partial']> = {};
+  for (const d of [today, addDays(today, 1)]) {
+    const p = partialObservations(stations, d, now);
+    if (Object.keys(p).length) partial[d] = p;
+  }
+  const ctx: ForecastContext = { ...base, observed, modelBias: modelBias?.factors, partial, trends: ledgerTrends(ledgerDocs, pullId) };
 
   // ---- 6. Views ---------------------------------------------------------------------------------------------
   const meta: ViewMeta = { generatedAt: now, kind, degraded };
