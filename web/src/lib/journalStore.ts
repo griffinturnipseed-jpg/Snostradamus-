@@ -61,18 +61,30 @@ function fb(): Promise<Fb> {
   return fbPromise;
 }
 
-export async function watchUser(cb: (email: string | null) => void): Promise<() => void> {
+/** Resolves the auth state; sign-in errors (including from a redirect) go to onError. */
+export async function watchUser(cb: (email: string | null) => void, onError?: (msg: string) => void): Promise<() => void> {
   if (!syncConfigured) {
     cb(null);
     return () => {};
   }
   const { auth, au } = await fb();
+  try {
+    await au.getRedirectResult(auth);
+  } catch (e) {
+    onError?.(describeAuthError(e));
+  }
   return au.onAuthStateChanged(auth, (u) => cb(u?.email ?? null));
 }
 
+export function describeAuthError(e: unknown): string {
+  const code = typeof e === 'object' && e && 'code' in e ? String((e as { code: unknown }).code) : '';
+  return code ? `Sign-in failed (${code}).` : 'Sign-in failed.';
+}
+
+/** Full-page redirect: popups are unreliable on phones and in home-screen apps. */
 export async function signIn(): Promise<void> {
   const { auth, au } = await fb();
-  await au.signInWithPopup(auth, new au.GoogleAuthProvider());
+  await au.signInWithRedirect(auth, new au.GoogleAuthProvider());
 }
 
 export async function signOutUser(): Promise<void> {

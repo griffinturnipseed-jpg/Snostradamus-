@@ -3,7 +3,7 @@ import { GROOMER, Header, POWDER } from '../components/parts';
 import { addDays, denverNow, fmtDateLong, fmtStars, JOURNAL_TAGS, predictedFor } from '../lib/derive';
 import type { JournalTag } from '../lib/derive';
 import type { ViewsState } from '../lib/hooks';
-import { loadRemote, readLocal, saveLocal, saveRemote, signIn, signOutUser, syncConfigured, watchUser } from '../lib/journalStore';
+import { describeAuthError, loadRemote, readLocal, saveLocal, saveRemote, signIn, signOutUser, syncConfigured, watchUser } from '../lib/journalStore';
 import type { JournalEntry } from '../lib/journalStore';
 
 const TAGS: Record<JournalTag, [string, string]> = {
@@ -54,11 +54,12 @@ export function Journal({ state, nowMs }: { state: ViewsState; nowMs: number }) 
   const [entries, setEntries] = useState<JournalEntry[]>(() => readLocal());
   const [email, setEmail] = useState<string | null>(null);
   const [status, setStatus] = useState<'idle' | 'saving' | 'saved' | 'local' | 'error'>('idle');
+  const [authMsg, setAuthMsg] = useState<string | null>(null);
 
   useEffect(() => {
     let off = () => {};
     let alive = true;
-    void watchUser(setEmail).then((u) => (alive ? (off = u) : u()));
+    void watchUser(setEmail, setAuthMsg).then((u) => (alive ? (off = u) : u()));
     return () => {
       alive = false;
       off();
@@ -219,6 +220,11 @@ export function Journal({ state, nowMs }: { state: ViewsState; nowMs: number }) 
           {status === 'saved' && 'Saved and synced.'}
           {status === 'error' && 'Saved on this phone, but syncing failed. Try again in a moment.'}
         </div>
+        {authMsg && (
+          <div role="alert" style={{ marginTop: 12, fontSize: 13, lineHeight: 1.45, color: 'var(--red)' }}>
+            {authMsg}
+          </div>
+        )}
         {syncConfigured && (
           <div style={{ marginTop: 14, fontSize: 13, color: 'var(--umber)' }}>
             {email ? (
@@ -229,7 +235,10 @@ export function Journal({ state, nowMs }: { state: ViewsState; nowMs: number }) 
                 </button>
               </>
             ) : (
-              <button type="button" className="link" onClick={() => void signIn().catch(() => setStatus('error'))}>
+              <button type="button" className="link" onClick={() => {
+                  setAuthMsg(null);
+                  void signIn().catch((e: unknown) => setAuthMsg(describeAuthError(e)));
+                }}>
                 Sign in with Google to sync
               </button>
             )}
