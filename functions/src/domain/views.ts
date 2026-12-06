@@ -3,7 +3,7 @@ import { WeatherAlert } from '../sources/nws';
 import { addDays } from '../time';
 import { DayForecast, ForecastContext, HourPoint, ResortOutlook, buildOutlook, dayTimeline, forecastDay } from './forecast';
 import { NowObs } from './observations';
-import { DayActuals, Scorecard } from './verify';
+import { DayActuals, ObservedDetail, Scorecard } from './verify';
 import { ValleyDay, valleyDay, valleyDays } from './valley';
 
 /**
@@ -62,6 +62,8 @@ export interface ResortMorning {
     /** True if the observation is still accumulating (before 7 am). */
     partial: boolean;
     usable: boolean;
+    /** What the station saw, for explaining a surprising number. */
+    detail: ObservedDetail | null;
   };
   timeline: HourPoint[];
   tomorrow: DayForecast | null;
@@ -106,6 +108,7 @@ export function buildMorningView(
         modelInches: modelOnly ? modelOnly.snow24.median : null,
         partial: !actuals.final,
         usable: !!act?.usable && !!obsStation,
+        detail: act?.detail ?? null,
       },
       timeline: dayTimeline(ctx, r.id, date),
       tomorrow: forecastDay(ctx, r.id, tomorrow),

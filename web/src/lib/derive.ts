@@ -1,4 +1,4 @@
-import type { DayForecast, EveningView, HourPoint, MorningView, OutlookView, Range, ResortId, ValleyDay, Verdict, Views, WeatherAlert } from './types';
+import type { DayForecast, EveningView, HourPoint, MorningView, ObservedDetail, OutlookView, Range, ResortId, ValleyDay, Verdict, Views, WeatherAlert } from './types';
 
 const TZ = 'America/Denver';
 
@@ -106,6 +106,8 @@ export interface ResortCall {
   day: DayForecast | null;
   /** Measured snow so far (morning report only). */
   measured: { inches: number; range: [number, number] | null; ratio: number | null; partial: boolean } | null;
+  /** Station readings behind the measurement, for the "how measured" note. */
+  detail: ObservedDetail | null;
   timeline: HourPoint[];
 }
 
@@ -116,10 +118,11 @@ export function resortCalls(p: Primary): ResortCall[] {
       name: r.name,
       day: r.today,
       measured: r.overnight.usable && r.overnight.observedInches !== null ? { inches: r.overnight.observedInches, range: r.overnight.observedRange, ratio: r.overnight.observedRatio, partial: r.overnight.partial } : null,
+      detail: r.overnight.detail ?? null,
       timeline: r.timeline,
     }));
   }
-  return (p.evening?.resorts ?? []).map((r) => ({ resort: r.resort, name: r.name, day: r.tomorrow, measured: null, timeline: r.timeline }));
+  return (p.evening?.resorts ?? []).map((r) => ({ resort: r.resort, name: r.name, day: r.tomorrow, measured: null, detail: null, timeline: r.timeline }));
 }
 
 export const bestStars = (d: DayForecast) => Math.max(d.powder.stars, d.groomer.stars);
@@ -184,6 +187,25 @@ export function leadByDate(o: OutlookView): OutlookRow[] {
     const lead = days.length ? [...days].sort((a, b) => bestStars(b) - bestStars(a) || b.confidence - a.confidence)[0]! : null;
     return { date, lead, valley: o.valley?.[i] ?? null };
   });
+}
+
+const FLAG_TEXT: Record<string, string> = {
+  'depth-assisted': 'Light snow: counted from depth gain, confirmed by the water gauges',
+  'low-coverage': 'Station data had gaps',
+  'no-data': 'No station data',
+  'above-freezing-hours': 'Some hours were above freezing',
+  'net-melt': 'The pack lost water overall',
+  'swe-prec-disagree': 'Water gauges disagreed',
+  'swe-missing': 'Snow-water gauge missing',
+  'prec-missing': 'Precipitation gauge missing',
+};
+
+/** Plain-language lines explaining what the station saw. */
+export function detailLines(d: ObservedDetail): string[] {
+  const inch = (x: number | null) => (x === null ? 'no reading' : fmtInches(x));
+  const lines = [`Snow water gained: ${inch(d.sweNetIn)}`, `Precip gauge: ${inch(d.precGrossIn)}`, `Depth gained (cold hours): ${inch(d.depthGrossIn)}`, `Data coverage: ${Math.round(d.coverage * 100)}%`];
+  for (const f of d.flags) if (FLAG_TEXT[f]) lines.push(FLAG_TEXT[f]!);
+  return lines;
 }
 
 export const resortShort = (r: ResortId) => (r === 'vail' ? 'Vail' : 'BC');

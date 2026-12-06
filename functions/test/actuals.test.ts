@@ -120,3 +120,47 @@ describe('real-world sensor resolution', () => {
     expect(estimateActual(st, W).liquidIn).toBe(0);
   });
 });
+
+describe('depth assist for light, cold snow', () => {
+  it('reports the depth gain when the water gauges saw a little and depth clearly stacked up', () => {
+    // 0.2" SWE (in 0.1 steps) but depth climbs 4" — ~20:1 powder. Water alone would say 2".
+    const st = station((i) => {
+      const k = Math.min(8, Math.max(0, i - 4));
+      return { swe: 20 + (k >= 4 ? 0.1 : 0) + (k >= 8 ? 0.1 : 0), depth: 30 + k * 0.5, prec: 40 + (k >= 4 ? 0.1 : 0) + (k >= 8 ? 0.1 : 0), temp: 12 };
+    });
+    const a = estimateActual(st, W);
+    expect(a.flags).toContain('depth-assisted');
+    expect(a.inchesAtRatio).toBeGreaterThanOrEqual(3.5);
+    expect(a.inchesAtRatio).toBeLessThanOrEqual(4);
+    expect(a.depthGrossIn).toBeGreaterThanOrEqual(3);
+  });
+
+  it('caps depth-based inches at the driest plausible ratio', () => {
+    // Water gauges saw 0.1" but the depth sensor claims +10": cannot exceed 0.1 × 20 = 2".
+    const st = station((i) => {
+      const k = Math.min(8, Math.max(0, i - 4));
+      return { swe: 20 + (k >= 6 ? 0.1 : 0), depth: 30 + k * 1.25, prec: 40 + (k >= 6 ? 0.1 : 0), temp: 12 };
+    });
+    const a = estimateActual(st, W);
+    expect(a.inchesAtRatio).toBeLessThanOrEqual(2);
+  });
+
+  it('ignores a depth gain the water gauges never confirmed (wind drift, sensor noise)', () => {
+    const st = station((i) => {
+      const k = Math.min(8, Math.max(0, i - 4));
+      return { swe: 20, depth: 30 + k * 0.6, prec: 40, temp: 12 };
+    });
+    const a = estimateActual(st, W);
+    expect(a.flags).not.toContain('depth-assisted');
+    expect(a.inchesAtRatio).toBe(0);
+  });
+
+  it('does not count depth gained while it was above freezing', () => {
+    const st = station((i) => {
+      const k = Math.min(8, Math.max(0, i - 4));
+      return { swe: 20 + (k >= 4 ? 0.1 : 0), depth: 30 + k * 0.5, prec: 40 + (k >= 4 ? 0.1 : 0), temp: 40 };
+    });
+    const a = estimateActual(st, W);
+    expect(a.flags).not.toContain('depth-assisted');
+  });
+});

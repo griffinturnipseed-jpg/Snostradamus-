@@ -7,6 +7,8 @@ export interface JournalEntry {
   skied: boolean;
   powder: number | null;
   groomer: number | null;
+  /** New snow the resort reported for that morning, inches. */
+  resortReportedIn?: number | null;
   tags: JournalTag[];
   notes: string;
   updatedAt: number;

@@ -24,6 +24,8 @@ export const JournalEntrySchema = z.object({
   skied: z.boolean().default(true),
   powder: halfStar.nullable().default(null),
   groomer: halfStar.nullable().default(null),
+  /** New snow the resort itself reported for that morning, inches (his ground truth for calibrating our measurement). */
+  resortReportedIn: z.number().min(0).max(60).nullable().default(null),
   tags: z.array(z.enum(JOURNAL_TAGS)).max(JOURNAL_TAGS.length).default([]),
   notes: z.string().max(1000).default(''),
 });
@@ -37,6 +39,8 @@ export interface JournalContext {
   predicted: { powderStars: number; groomerStars: number; snowIn: number; confidence: number } | null;
   /** SNOTEL-measured new snow for that morning's 24 h window. */
   observed: { inches: number; liquidIn: number; ratio: number | null } | null;
+  /** What the resort reported (typed in by him), to compare with `observed`. */
+  resortReportedIn: number | null;
   /** Conditions snapshot for tag analysis. */
   conditions: { overnightLowF: number | null; topGustMph: number | null; topTempF: number | null } | null;
   createdAt: number;
@@ -54,6 +58,7 @@ export async function buildJournalContext(store: Store, entryId: string, entry: 
     resort: entry.resort,
     predicted: t ? { powderStars: t.powder.stars, groomerStars: t.groomer.stars, snowIn: t.snow24.median, confidence: t.confidence } : null,
     observed: act?.usable ? { inches: act.inches, liquidIn: act.liquidIn, ratio: act.observedRatio } : null,
+    resortReportedIn: entry.resortReportedIn,
     conditions: t ? { overnightLowF: t.conditions.overnightLowF, topGustMph: t.conditions.topGustMph, topTempF: t.conditions.topTempF } : null,
     createdAt: now,
   };

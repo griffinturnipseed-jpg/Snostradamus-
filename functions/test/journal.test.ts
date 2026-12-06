@@ -37,7 +37,7 @@ describe('firestore.rules stays in sync with the code', () => {
   });
   it('restricts journal access to the owner and the schema fields', () => {
     expect(rules).toMatch(/match \/journal\/\{id\}/);
-    expect(rules).toContain("hasOnly(['date', 'resort', 'skied', 'powder', 'groomer', 'tags', 'notes', 'updatedAt'])");
+    expect(rules).toContain("hasOnly(['date', 'resort', 'skied', 'powder', 'groomer', 'resortReportedIn', 'tags', 'notes', 'updatedAt'])");
   });
 });
 
@@ -54,7 +54,7 @@ describe('calibration', () => {
     for (let i = 0; i < n; i++) {
       const id = `e${String(i).padStart(2, '0')}`;
       const date = `2026-12-${String(i + 1).padStart(2, '0')}`;
-      const entry: JournalEntry = { date, resort: 'vail', skied: true, powder: his, groomer: null, tags: ['wind_effect'], notes: '' };
+      const entry: JournalEntry = { date, resort: 'vail', skied: true, powder: his, groomer: null, resortReportedIn: null, tags: ['wind_effect'], notes: '' };
       await store.set('journal', id, entry);
       await store.set('journalContext', id, { entryId: id, date, resort: 'vail', predicted: { powderStars: ours, groomerStars: 3, snowIn: 4, confidence: 0.8 }, observed: null, conditions: null, createdAt: 0 });
     }
@@ -83,11 +83,12 @@ describe('calibration', () => {
     const store = new MemoryStore();
     await store.set('viewsArchive', 'morning_2026-12-05', { resorts: [{ resort: 'vail', today: { powder: { stars: 4 }, groomer: { stars: 3 }, snow24: { median: 6 }, confidence: 0.9, conditions: { overnightLowF: 12, topGustMph: 20, topTempF: 8 } } }] } as unknown as MorningView);
     await store.set('actuals', '2026-12-05', { byResort: { vail: { usable: true, inches: 7.2, liquidIn: 0.72, observedRatio: 11 } } } as unknown as DayActuals);
-    const ctx = await buildJournalContext(store, 'x', { date: '2026-12-05', resort: 'vail', skied: true, powder: 5, groomer: null, tags: [], notes: '' }, 99);
+    const ctx = await buildJournalContext(store, 'x', { date: '2026-12-05', resort: 'vail', skied: true, powder: 5, groomer: null, resortReportedIn: 4, tags: [], notes: '' }, 99);
+    expect(ctx.resortReportedIn).toBe(4);
     expect(ctx.predicted).toEqual({ powderStars: 4, groomerStars: 3, snowIn: 6, confidence: 0.9 });
     expect(ctx.observed).toEqual({ inches: 7.2, liquidIn: 0.72, ratio: 11 });
     // A day with no archive still produces a (null-prediction) context rather than failing.
-    const none = await buildJournalContext(store, 'y', { date: '2026-12-06', resort: 'vail', skied: true, powder: 3, groomer: null, tags: [], notes: '' }, 99);
+    const none = await buildJournalContext(store, 'y', { date: '2026-12-06', resort: 'vail', skied: true, powder: 3, groomer: null, resortReportedIn: null, tags: [], notes: '' }, 99);
     expect(none.predicted).toBeNull();
   });
 });

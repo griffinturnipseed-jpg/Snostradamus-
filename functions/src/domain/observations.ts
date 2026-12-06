@@ -152,6 +152,7 @@ export function computeDayActuals(stations: StationMap, date: string, now: numbe
       observedRatio: a.observedRatio,
       usable: a.coverage >= 0.75 && !a.flags.includes('no-data'),
       liquid48In: liquid48[sid] ?? a.liquidIn,
+      detail: { sweNetIn: a.sweNetIn, precGrossIn: a.precGrossIn, depthGrossIn: a.depthGrossIn, coverage: a.coverage, flags: a.flags },
     };
   }
   return out;

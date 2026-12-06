@@ -68,13 +68,22 @@ export async function recordLedger(
 
 // ---------------------------------------------------------------------------
 
+/** Why the measurement says what it says (shown in the app so odd readings can be explained). */
+export interface ObservedDetail {
+  sweNetIn: number | null;
+  precGrossIn: number | null;
+  depthGrossIn: number | null;
+  coverage: number;
+  flags: string[];
+}
+
 export interface DayActuals {
   date: string;
   computedAt: number;
   /** keyed by station id (see STATIONS) */
   stations: Record<string, ActualSnow>;
   /** keyed by resort id → the station at the rating location */
-  byResort: Record<string, { stationId: string; liquidIn: number; inches: number; range: [number, number]; observedRatio: number | null; usable: boolean; liquid48In: number }>;
+  byResort: Record<string, { stationId: string; liquidIn: number; inches: number; range: [number, number]; observedRatio: number | null; usable: boolean; liquid48In: number; detail?: ObservedDetail }>;
   /** False until the window has fully closed + a grace period (SNOTEL is provisional / lagged). */
   final: boolean;
 }

@@ -27,7 +27,7 @@ service cloud.firestore {
       allow read: if isOwner();
       allow delete: if isOwner();
       allow create, update: if isOwner()
-        && request.resource.data.keys().hasOnly(['date', 'resort', 'skied', 'powder', 'groomer', 'tags', 'notes', 'updatedAt'])
+        && request.resource.data.keys().hasOnly(['date', 'resort', 'skied', 'powder', 'groomer', 'resortReportedIn', 'tags', 'notes', 'updatedAt'])
         && request.resource.data.date is string
         && request.resource.data.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
         && request.resource.data.resort in ['vail', 'beaver-creek', 'other']
@@ -36,6 +36,8 @@ service cloud.firestore {
             || (request.resource.data.powder is number && request.resource.data.powder >= 0 && request.resource.data.powder <= 5 && request.resource.data.powder * 2 == int(request.resource.data.powder * 2)))
         && (request.resource.data.groomer == null
             || (request.resource.data.groomer is number && request.resource.data.groomer >= 0 && request.resource.data.groomer <= 5 && request.resource.data.groomer * 2 == int(request.resource.data.groomer * 2)))
+        && (!('resortReportedIn' in request.resource.data) || request.resource.data.resortReportedIn == null
+            || (request.resource.data.resortReportedIn is number && request.resource.data.resortReportedIn >= 0 && request.resource.data.resortReportedIn <= 60))
         && request.resource.data.tags is list
         && request.resource.data.tags.size() <= 16
         && request.resource.data.tags.hasOnly([

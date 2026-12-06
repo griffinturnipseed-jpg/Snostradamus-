@@ -109,6 +109,7 @@ export function estimateActual(st: StationSeries, w: Window, opts: ActualOptions
   const tMax = temps.length ? Math.max(...temps) : null;
   let sweGross = grossIncrease(st.swe, st.temp, w, SNOW.sweDeadbandIn);
   const precGross = grossIncrease(st.prec, st.temp, w, 0);
+  const depthGross = grossIncrease(st.depth, st.temp, w, SNOW.depthDeadbandIn, SNOW.depthSpikeIn);
   // The ratchet can leave up to one deadband of a slow rise uncounted at the end. When every hour was
   // cold (no rain absorbed into the pack), the net SWE change is an unbiased floor — use the larger.
   if (sweGross !== null && sweNet !== null && sweNet > sweGross && tMax !== null && tMax <= SNOW.ptypeMaxF) {
@@ -140,6 +141,27 @@ export function estimateActual(st: StationSeries, w: Window, opts: ActualOptions
   if (liquid < SNOW.noiseFloorLiquidIn && (sweNet ?? 0) < 0.1) liquid = 0;
   liquid = round2(liquid);
 
+  // Depth assist. Light, cold snow barely moves the water gauges (they resolve 0.1") but stacks up on the
+  // depth sensor. When the gauges confirm *some* water and the depth gain clearly exceeds what the water
+  // alone implies, report the depth gain — capped at the driest plausible ratio so a noisy depth sensor
+  // can't invent snow the gauges didn't see.
+  const waterSignal = Math.max(sweNet ?? 0, sweGross ?? 0, precGross ?? 0);
+  let depthInches: number | null = null;
+  if (
+    depthGross !== null &&
+    depthGross >= SNOW.depthMinIn &&
+    waterSignal >= SNOW.depthCorroborateLiquidIn &&
+    depthGross > liquid * ratio * 1.25
+  ) {
+    const wet = round2(Math.max(liquid, waterSignal));
+    const capped = round1(Math.min(depthGross, wet * SNOW.ratioBounds[1]));
+    if (capped > liquid * ratio) {
+      liquid = wet;
+      depthInches = capped;
+      flags.push('depth-assisted');
+    }
+  }
+
   // Rain-on-snow / melt flags.
   if (tMax !== null && tMax > SNOW.ptypeMaxF) flags.push('above-freezing-hours');
   if (sweNet !== null && sweNet < -0.2) flags.push('net-melt');
@@ -157,13 +179,17 @@ export function estimateActual(st: StationSeries, w: Window, opts: ActualOptions
     inchesDepthBased = depthDelta;
   }
 
-  const inches = round1(liquid * ratio);
+  const inches = depthInches ?? round1(liquid * ratio);
   // Range: liquid × [lo, hi] ratio bracket, widened by depth-based estimate if available.
   let lo = liquid * Math.max(SNOW.ratioBounds[0], ratio - 3);
   let hi = liquid * Math.min(SNOW.ratioBounds[1], ratio + 5);
   if (inchesDepthBased !== null) {
     lo = Math.min(lo, inchesDepthBased);
     hi = Math.max(hi, inchesDepthBased);
+  }
+  if (depthInches !== null) {
+    lo = Math.min(lo, depthInches * 0.75);
+    hi = Math.max(hi, depthInches * 1.25);
   }
 
   return {
@@ -173,6 +199,7 @@ export function estimateActual(st: StationSeries, w: Window, opts: ActualOptions
     sweNetIn: sweNet,
     precGrossIn: precGross,
     depthDeltaIn: depthDelta,
+    depthGrossIn: depthGross,
     observedRatio,
     inchesAtRatio: inches,
     ratioUsed: ratio,

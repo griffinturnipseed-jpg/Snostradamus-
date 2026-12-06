@@ -131,6 +131,14 @@ export const SNOW = {
   /** Total below this is sensor noise. */
   noiseFloorLiquidIn: 0.15,
   ratioBounds: [5, 20] as [number, number],
+  /** Snow-depth sensor: rises must clear this to count (SNOTEL ultrasonic depth jitters about ±1"). */
+  depthDeadbandIn: 1,
+  /** Ignore single-hour depth jumps larger than this, inches. */
+  depthSpikeIn: 8,
+  /** Depth gain below this is not trusted on its own. */
+  depthMinIn: 2,
+  /** Depth only counts when the water gauges also saw at least this much (liquid inches). */
+  depthCorroborateLiquidIn: 0.1,
 };
 
 /** Base depth gates for early season. Below these, terrain is limited and stars are capped. */

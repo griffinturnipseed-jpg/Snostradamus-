@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { GROOMER, Header, POWDER } from '../components/parts';
-import { addDays, denverNow, fmtDateLong, fmtStars, JOURNAL_TAGS, predictedFor } from '../lib/derive';
+import { addDays, denverNow, fmtDateLong, fmtInches, fmtStars, JOURNAL_TAGS, predictedFor } from '../lib/derive';
 import type { JournalTag } from '../lib/derive';
 import type { ViewsState } from '../lib/hooks';
 import { describeAuthError, loadRemote, readLocal, saveLocal, saveRemote, signIn, signOutUser, syncConfigured, watchUser } from '../lib/journalStore';
@@ -51,6 +51,7 @@ export function Journal({ state, nowMs }: { state: ViewsState; nowMs: number }) 
   const [groomer, setGroomer] = useState<number | null>(null);
   const [tags, setTags] = useState<JournalTag[]>([]);
   const [notes, setNotes] = useState('');
+  const [reported, setReported] = useState('');
   const [entries, setEntries] = useState<JournalEntry[]>(() => readLocal());
   const [email, setEmail] = useState<string | null>(null);
   const [status, setStatus] = useState<'idle' | 'saving' | 'saved' | 'local' | 'error'>('idle');
@@ -89,11 +90,15 @@ export function Journal({ state, nowMs }: { state: ViewsState; nowMs: number }) 
     setGroomer(existing?.groomer ?? null);
     setTags(existing?.tags ?? []);
     setNotes(existing?.notes ?? '');
+    setReported(existing?.resortReportedIn != null ? String(existing.resortReportedIn) : '');
     setStatus('idle');
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [date, resort]);
 
   const forecast = predictedFor(state.views, date, resort);
+  const m = state.views.morning;
+  const measuredIn = m && m.date === date ? (m.resorts.find((r) => r.resort === resort)?.overnight.observedInches ?? null) : null;
+  const reportedNum = reported.trim() === '' ? null : Number(reported);
   const diff = powder !== null && forecast ? powder - forecast.powder.stars : null;
   const diffText =
     diff === null
@@ -109,7 +114,8 @@ export function Journal({ state, nowMs }: { state: ViewsState; nowMs: number }) 
   };
 
   async function save() {
-    const entry: JournalEntry = { date, resort, skied: true, powder, groomer, tags, notes: notes.slice(0, 1000), updatedAt: Date.now() };
+    const rep = reported.trim() === '' ? null : Math.min(60, Math.max(0, Number(reported)));
+    const entry: JournalEntry = { date, resort, skied: true, powder, groomer, resortReportedIn: rep !== null && Number.isFinite(rep) ? rep : null, tags, notes: notes.slice(0, 1000), updatedAt: Date.now() };
     setEntries(saveLocal(entry));
     if (!email) {
       setStatus('local');
@@ -124,7 +130,7 @@ export function Journal({ state, nowMs }: { state: ViewsState; nowMs: number }) 
     }
   }
 
-  const canSave = powder !== null || groomer !== null || tags.length > 0 || notes.trim().length > 0;
+  const canSave = powder !== null || groomer !== null || reported.trim() !== '' || tags.length > 0 || notes.trim().length > 0;
   const days: [string, string][] = [
     [today, 'Today'],
     [addDays(today, -1), 'Yesterday'],
@@ -171,6 +177,19 @@ export function Journal({ state, nowMs }: { state: ViewsState; nowMs: number }) 
         <StarPicker name="Groomer" value={groomer} cls="g" onPick={(n) => (setGroomer(n), touch())} />
 
         <div className="label" style={{ marginTop: 28 }}>
+          Resort reported (optional)
+        </div>
+        <input
+          className="num-in"
+          type="text"
+          inputMode="decimal"
+          aria-label="New snow the resort reported, in inches"
+          placeholder="Inches of new snow, e.g. 4"
+          value={reported}
+          onChange={(e) => (setReported(e.target.value.replace(/[^0-9.]/g, '').slice(0, 4)), touch())}
+        />
+
+        <div className="label" style={{ marginTop: 28 }}>
           What it was like
         </div>
         <div className="tags">
@@ -196,18 +215,25 @@ export function Journal({ state, nowMs }: { state: ViewsState; nowMs: number }) 
         />
       </div>
 
-      {forecast && (
+      {(forecast || (measuredIn !== null && reportedNum !== null)) && (
         <div className="panel" style={{ margin: '28px 24px 0' }}>
           <div className="label dark">Forecast vs. you</div>
-          <div className="num" style={{ display: 'flex', gap: 28, marginTop: 10, fontSize: 15 }}>
-            <span>
-              Forecast powder <b>{fmtStars(forecast.powder.stars)}</b>
-            </span>
-            <span>
-              You <b>{powder !== null ? fmtStars(powder) : '—'}</b>
-            </span>
-          </div>
+          {forecast && (
+            <div className="num" style={{ display: 'flex', gap: 28, marginTop: 10, fontSize: 15 }}>
+              <span>
+                Forecast powder <b>{fmtStars(forecast.powder.stars)}</b>
+              </span>
+              <span>
+                You <b>{powder !== null ? fmtStars(powder) : '—'}</b>
+              </span>
+            </div>
+          )}
           {diffText && <div style={{ marginTop: 8, fontSize: 14, color: 'var(--umber2)' }}>{diffText}</div>}
+          {measuredIn !== null && reportedNum !== null && Number.isFinite(reportedNum) && (
+            <div className="num" style={{ marginTop: 8, fontSize: 14, color: 'var(--umber2)' }}>
+              Station measured {fmtInches(measuredIn)}; the resort reported {fmtInches(reportedNum)}.
+            </div>
+          )}
         </div>
       )}
 

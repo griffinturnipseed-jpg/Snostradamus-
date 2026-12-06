@@ -3,6 +3,7 @@ import { Empty, GROOMER, Header, Illustration, Loading, Meter, POWDER, Stars } f
 import {
   type Primary,
   capFirst,
+  detailLines,
   factorTone,
   fmtClockHour,
   fmtDateLong,
@@ -245,6 +246,17 @@ function Content({ p, nowMs, state }: { p: Primary; nowMs: number; state: ViewsS
                 {fmtInches(lead.measured.inches)}
               </div>
             </div>
+          )}
+          {lead.detail && (
+            <details className="how">
+              <summary className="label">How this was measured</summary>
+              <ul style={{ margin: '10px 0 0', paddingLeft: 18, fontSize: 13, lineHeight: 1.6, color: 'var(--umber2)' }}>
+                {detailLines(lead.detail).map((l) => (
+                  <li key={l}>{l}</li>
+                ))}
+              </ul>
+              <p style={{ margin: '10px 0 0', fontSize: 12, lineHeight: 1.5, color: 'var(--umber)' }}>One SNOTEL station reads this, so it can differ from the resort’s own report.</p>
+            </details>
           )}
           {recap && recap.observedInches !== null && (
             <div className="panel between" style={{ marginTop: 20 }}>

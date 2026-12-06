@@ -105,6 +105,14 @@ export interface ViewMeta {
   degraded: string[];
 }
 
+export interface ObservedDetail {
+  sweNetIn: number | null;
+  precGrossIn: number | null;
+  depthGrossIn: number | null;
+  coverage: number;
+  flags: string[];
+}
+
 export interface ResortMorning {
   resort: ResortId;
   name: string;
@@ -116,6 +124,7 @@ export interface ResortMorning {
     modelInches: number | null;
     partial: boolean;
     usable: boolean;
+    detail?: ObservedDetail | null;
   };
   timeline: HourPoint[];
   tomorrow: DayForecast | null;

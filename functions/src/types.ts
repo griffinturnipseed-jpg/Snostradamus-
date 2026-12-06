@@ -83,6 +83,8 @@ export interface ActualSnow {
   precGrossIn: number | null;
   /** Observed depth change over the window, inches (net, includes settling). */
   depthDeltaIn: number | null;
+  /** Gross new-snow depth gain over the window (cold hours only, noise-ratcheted), inches. */
+  depthGrossIn: number | null;
   /** depth/liquid, only when meaningful. */
   observedRatio: number | null;
   /** Displayed inches using the configured ratio. */
