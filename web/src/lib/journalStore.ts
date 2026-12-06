@@ -81,10 +81,21 @@ export function describeAuthError(e: unknown): string {
   return code ? `Sign-in failed (${code}).` : 'Sign-in failed.';
 }
 
-/** Full-page redirect: popups are unreliable on phones and in home-screen apps. */
+/** Popup first (reliable on phones once the domain is authorized); redirect only if the browser refuses the popup. */
 export async function signIn(): Promise<void> {
   const { auth, au } = await fb();
-  await au.signInWithRedirect(auth, new au.GoogleAuthProvider());
+  const provider = new au.GoogleAuthProvider();
+  try {
+    await au.signInWithPopup(auth, provider);
+  } catch (e) {
+    const code = typeof e === 'object' && e && 'code' in e ? String((e as { code: unknown }).code) : '';
+    if (code === 'auth/popup-blocked' || code === 'auth/operation-not-supported-in-this-environment') {
+      await au.signInWithRedirect(auth, provider);
+      return;
+    }
+    if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') return;
+    throw e;
+  }
 }
 
 export async function signOutUser(): Promise<void> {
